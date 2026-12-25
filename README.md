@@ -1,0 +1,91 @@
+# AutoLang
+
+一个 Minecraft **Fabric 客户端模组**：把游戏里收到的聊天消息发送到你配置的
+OpenAI 兼容 / Anthropic 接口，自动翻译成中文（或其他目标语言），并显示在聊天栏。
+
+- 适用版本：Minecraft **1.20.1** + Fabric Loader ≥ 0.14.22 + Fabric API
+- 仅客户端安装即可，服务器无需安装
+- 运行时零第三方依赖（JSON、HTTP 全部使用 Java 标准库实现）
+
+## 构建
+
+需要 **JDK 17**，其余由 Gradle Wrapper 自动下载：
+
+```bash
+./gradlew build        # Windows: gradlew.bat build
+```
+
+产物在 `build/libs/AutoLang-<版本>.jar`（`-sources.jar` 是源码包，不要装进游戏）。
+`build` 会自动运行 `src/test` 下的三个自测程序。
+
+## 安装
+
+1. 安装 [Fabric Loader](https://fabricmc.net/use/)（1.20.1）和 [Fabric API](https://modrinth.com/mod/fabric-api)。
+2. 把 `AutoLang-<版本>.jar` 放进 `.minecraft/mods/`。
+3. **手动创建配置文件** `.minecraft/config/autolang.json`（见下）。
+   模组只读取配置，不会自动创建或写入该文件。
+4. 启动游戏，按 **K** 打开配置状态页，确认配置已加载。
+
+## 配置
+
+`.minecraft/config/autolang.json` 示例（OpenAI 兼容接口，如通义千问、DeepSeek、OpenAI）：
+
+```json
+{
+  "translatePlayerMessages": true,
+  "translateServerMessages": false,
+  "protocol": "openai",
+  "apiUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "apiKey": "sk-你的APIKey",
+  "model": "qwen-plus",
+  "targetLanguage": "Chinese (Simplified)"
+}
+```
+
+Anthropic（Claude）示例：
+
+```json
+{
+  "protocol": "anthropic",
+  "apiUrl": "https://api.anthropic.com",
+  "apiKey": "sk-ant-你的APIKey",
+  "model": "claude-3-5-haiku-latest",
+  "targetLanguage": "Chinese (Simplified)"
+}
+```
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `translatePlayerMessages` | `true` | 翻译玩家聊天 |
+| `translateServerMessages` | `false` | 翻译服务器/系统消息 |
+| `protocol` | `"openai"` | `openai`（Chat Completions）或 `anthropic`（Messages API） |
+| `apiUrl` | 空（必填） | 必须是 HTTPS。填 API 根地址或 `/v1` 会自动补全为标准接口路径；完整接口地址或自定义网关路径原样使用 |
+| `apiKey` | 空（必填） | 明文保存在本地配置中，请勿分享该文件 |
+| `model` | 空（必填） | 模型名称 |
+| `targetLanguage` | `"Chinese (Simplified)"` | 目标语言，例如 `"English"`、`"Japanese"` |
+
+修改 JSON 后约 1 秒自动生效，无需重启游戏。文件需为 UTF-8 编码、不超过 8 KB。
+
+## 常见问题
+
+- **装好了但没反应**：确认 `config/autolang.json` 存在且 `apiKey`、`apiUrl`、`model` 都已填写；
+  按 K 查看配置状态页显示的路径和取值。
+- **某些服务器上不翻译玩家消息**：很多插件服转发的是未签名聊天，客户端会把它当作系统消息。
+  把 `translateServerMessages` 设为 `true` 即可覆盖这类消息。
+- **中文消息不会被翻译**：目标语言为中文时，已经是中文的消息会自动跳过。
+- **限流**：每分钟最多 8 次请求、相邻请求至少间隔 3 秒；相同消息会合并请求并缓存译文（128 条）。
+- 翻译结果与错误提示都以灰色/红色 `[AutoLang]` 前缀显示在聊天栏，失败详情也会写入游戏日志。
+
+## 项目结构
+
+```
+src/main/java/com/aaayq/autolang/
+├── AutoLangClient.java        # 入口：事件注册、按键、聊天栏输出
+├── AutoLangConfig.java        # 只读配置加载 + 每秒变更检测
+├── AutoLangConfigScreen.java  # 按 K 打开的配置状态页
+├── MiniJson.java              # 极简 JSON 解析/序列化（仅标准库）
+└── Translator.java            # 翻译客户端：限流、缓存、HTTP、两种协议
+src/test/java/                 # 三个可独立运行的自测（gradlew build 自动执行）
+```
+
+安全边界见 [SECURITY.md](SECURITY.md)。许可证：MIT。
