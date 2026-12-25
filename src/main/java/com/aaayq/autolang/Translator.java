@@ -297,7 +297,7 @@ final class Translator {
                 || port == 0
                 || port > 65535) {
             throw new IOException(
-                    "API 地址必须是有效 HTTPS 地址，且不能包含账号、密码或查询参数");
+                    "API 地址必须是有效 HTTPS 地址，且不能包含账号、密码或片段");
         }
 
         HttpURLConnection connection =
@@ -408,7 +408,7 @@ final class Translator {
             int count;
             while ((count = reader.read(buffer)) != -1) {
                 if (text.length() + count > MAX_RESPONSE_CHARS) {
-                    throw new IOException("API 响应超过 16 KB 限制");
+                    throw new IOException("API 响应超过 24 KB 限制");
                 }
                 text.append(buffer, 0, count);
             }
