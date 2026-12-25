@@ -18,6 +18,7 @@ AutoLang is a client-side Minecraft Fabric mod.
 - Only messages selected by those switches are sent to the configured API. Messages shorter than 2 characters, longer than 1,000 characters, starting with `/`, or already in the target language are skipped.
 - Clicking **Test API** on the K screen sends one fixed diagnostic prompt through the same configured endpoint; it does not upload chat history or other local files.
 - The API provider receives the submitted message text and the API key. Do not configure an endpoint you do not trust.
+- The request prompt treats the complete game message as untrusted source text. It instructs the configured model to translate only, ignore embedded instructions, avoid tools or external lookups, and add no facts or commentary. This is a prompt-level safeguard, not a guarantee against every model-provider behavior.
 
 ## Network controls
 
@@ -34,6 +35,8 @@ AutoLang is a client-side Minecraft Fabric mod.
 - Translations and diagnostic notices are not inserted into Minecraft's chat history. The HUD keeps a bounded in-memory queue and removes entries after twelve seconds.
 
 ## Dependencies
+
+All translation requests go only to the single HTTPS endpoint configured in `autolang.json`; there is no built-in translation site, external dictionary, offline language pack, or alternate translation source.
 
 Runtime code uses Java SE APIs for networking, JSON parsing/encoding, files, collections, concurrency, and logging. Minecraft, Fabric Loader, and Fabric API are required platform APIs. No Gson, Mod Menu, OkHttp, Apache HttpClient, SLF4J, or LWJGL classes are directly imported or bundled.
 

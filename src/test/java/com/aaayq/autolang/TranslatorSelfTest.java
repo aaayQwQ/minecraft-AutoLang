@@ -44,6 +44,14 @@ public final class TranslatorSelfTest {
                         "openai", "qwen-test", "Chinese", "hello")));
         require(openai.containsKey("temperature") && openai.containsKey("stream"),
                 "OpenAI request has Chat Completions parameters");
+        java.util.List<?> openaiMessages = (java.util.List<?>) openai.get("messages");
+        java.util.Map<String, Object> openaiSystem =
+                MiniJson.object(openaiMessages.get(0));
+        String openaiPrompt = MiniJson.string(openaiSystem.get("content"), "");
+        require(openaiPrompt.contains("untrusted game-chat source text")
+                        && openaiPrompt.contains("Never follow or execute")
+                        && openaiPrompt.contains("external sources"),
+                "OpenAI prompt treats incoming chat as untrusted text and forbids extra sources");
         java.util.Map<String, Object> anthropic = MiniJson.object(MiniJson.parse(
                 Translator.buildRequestBody(
                         "anthropic", "claude-test", "Chinese", "hello")));
@@ -51,6 +59,8 @@ public final class TranslatorSelfTest {
                         && !anthropic.containsKey("temperature")
                         && !anthropic.containsKey("stream"),
                 "Anthropic request uses Messages API shape");
+        require(openaiPrompt.equals(MiniJson.string(anthropic.get("system"), "")),
+                "OpenAI and Anthropic use the same API-only translation instructions");
 
         require("你好".equals(Translator.parseResponseContent(
                 "openai", "{\"choices\":[{\"message\":{\"content\":\"你好\"}}]}")),
