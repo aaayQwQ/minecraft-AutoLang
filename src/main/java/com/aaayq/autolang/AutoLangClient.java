@@ -60,14 +60,15 @@ public final class AutoLangClient implements ClientModInitializer {
         // Server/system chat is a separate opt-in setting.
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             MinecraftClient client = MinecraftClient.getInstance();
-            if (!CONFIG.translateServerMessages
-                    || overlay || client.player == null) {
+            if (!CONFIG.translateServerMessages || client.player == null) {
                 return;
             }
             translator.translate(message.getString(), "Server");
         });
 
-        LOGGER.info("AutoLang initialized. Press K to open settings.");
+        LOGGER.info("AutoLang initialized. Config: "
+                + AutoLangConfig.getConfigFile().toAbsolutePath()
+                + ". Press K to open settings.");
     }
 
     static void showTranslation(String sender, String translated) {
