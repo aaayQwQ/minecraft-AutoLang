@@ -52,7 +52,10 @@ public final class AutoLangConfig {
     /** Loads manually or during startup. Never creates, writes, or deletes files. */
     public synchronized void load() {
         try {
-            if (Files.isSymbolicLink(file)) throw new IOException("配置文件不能是符号链接");
+            if (Files.isSymbolicLink(file)) {
+                lastAttemptedFingerprint = null;
+                throw new IOException("配置文件不能是符号链接");
+            }
             if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
                 resetToDefaults();
                 return;

@@ -9,13 +9,14 @@ AutoLang is a client-side Minecraft Fabric mod.
 - Settings are read from plain-text JSON at Fabric's standard config path: `<Minecraft game directory>/config/autolang.json`.
 - **The configuration is strictly read-only.** The mod never creates, writes, or deletes the file; you create and edit it yourself.
 - The file is limited to 8 KiB, must be valid UTF-8, and symbolic links or non-regular files are rejected.
-- Changes are picked up about once per second by comparing a SHA-256 fingerprint of the file contents.
+- Changes are picked up about once per second by comparing a SHA-256 fingerprint of the file contents. A fully validated immutable settings snapshot is published atomically; invalid edits retain the previous working settings and are shown on the K screen.
 
 ## Message selection and privacy
 
 - Player chat translation and server/system message translation have separate switches in the JSON file.
 - Player chat translation defaults to enabled. Server/system message translation defaults to disabled.
 - Only messages selected by those switches are sent to the configured API. Messages shorter than 2 characters, longer than 1,000 characters, starting with `/`, or already in the target language are skipped.
+- Clicking **Test API** on the K screen sends one fixed diagnostic prompt through the same configured endpoint; it does not upload chat history or other local files.
 - The API provider receives the submitted message text and the API key. Do not configure an endpoint you do not trust.
 
 ## Network controls
