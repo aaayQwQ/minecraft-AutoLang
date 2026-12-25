@@ -6,15 +6,14 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
-import net.minecraft.client.util.InputUtil;
-import org.lwjgl.glfw.GLFW;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+
+import java.util.logging.Logger;
 
 public final class AutoLangClient implements ClientModInitializer {
-    public static final Logger LOGGER = LoggerFactory.getLogger("AutoLang");
+    public static final Logger LOGGER = Logger.getLogger("AutoLang");
     public static final AutoLangConfig CONFIG = new AutoLangConfig();
 
     private static Translator translator;
@@ -25,10 +24,11 @@ public final class AutoLangClient implements ClientModInitializer {
         CONFIG.load();
         translator = new Translator(CONFIG);
 
+        // GLFW_KEY_K is 75. Use the numeric key code to avoid a direct LWJGL import.
         openConfigKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.autolang.open_config",
                 InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_K,
+                75,
                 "category.autolang"
         ));
 
@@ -53,8 +53,7 @@ public final class AutoLangClient implements ClientModInitializer {
             translator.translate(message.getString(), senderName);
         });
 
-        // Server notices, join messages and moderation notices arrive as GAME messages,
-        // not CHAT messages. This is important for translating server text.
+        // Server notices, join messages and moderation notices arrive as GAME messages.
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             MinecraftClient client = MinecraftClient.getInstance();
             if (!CONFIG.enabled || overlay || client.player == null) {
