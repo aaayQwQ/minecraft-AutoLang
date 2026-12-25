@@ -20,6 +20,8 @@ public final class ConfigStorageSelfTest {
             require(!Files.exists(file), "loading does not create the config file");
             require(config.snapshot().translatePlayerMessages, "player default enabled");
             require(!config.snapshot().translateServerMessages, "server default disabled");
+            require(config.snapshot().hudX == 8 && config.snapshot().hudY == 8,
+                    "HUD position defaults to eight pixels from top-left");
 
             write(file, "{"
                     + "\"translatePlayerMessages\":false,"
@@ -28,7 +30,9 @@ public final class ConfigStorageSelfTest {
                     + "\"apiKey\":\"test-key\","
                     + "\"apiUrl\":\"https://api.example.test/v1\","
                     + "\"model\":\"test-model\","
-                    + "\"targetLanguage\":\"Japanese\""
+                    + "\"targetLanguage\":\"Japanese\","
+                    + "\"hudX\":34,"
+                    + "\"hudY\":56"
                     + "}");
             config.reloadIfChanged();
 
@@ -40,6 +44,8 @@ public final class ConfigStorageSelfTest {
                             && "test-model".equals(valid.model)
                             && "Japanese".equals(valid.targetLanguage),
                     "API fields load");
+            require(valid.hudX == 34 && valid.hudY == 56,
+                    "HUD coordinates load from JSON");
 
             write(file, "{ invalid json");
             config.reloadIfChanged();
