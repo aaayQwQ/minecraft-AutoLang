@@ -12,6 +12,7 @@ import net.minecraft.util.Formatting;
 
 import java.util.logging.Logger;
 
+/** Fabric client entry point for AutoLang. */
 public final class AutoLangClient implements ClientModInitializer {
     public static final Logger LOGGER = Logger.getLogger("AutoLang");
     public static final AutoLangConfig CONFIG = new AutoLangConfig();
@@ -24,39 +25,43 @@ public final class AutoLangClient implements ClientModInitializer {
         CONFIG.load();
         translator = new Translator(CONFIG);
 
-        // GLFW_KEY_K is 75. Use the numeric key code to avoid a direct LWJGL import.
+        // GLFW_KEY_K is 75. This avoids importing LWJGL directly.
         openConfigKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.autolang.open_config",
                 InputUtil.Type.KEYSYM,
                 75,
-                "category.autolang"
-        ));
+                "category.autolang"));
 
-        // The K shortcut works even when Mod Menu is not installed.
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openConfigKey.wasPressed()) {
-                client.setScreen(new AutoLangConfigScreen(client.currentScreen));
+                client.setScreen(
+                        new AutoLangConfigScreen(client.currentScreen));
             }
         });
 
-        // Normal player-to-player chat.
-        ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, parameters, receivedAt) -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (!CONFIG.enabled || client.player == null) {
-                return;
-            }
+        // Signed player chat is translated only when explicitly enabled.
+        ClientReceiveMessageEvents.CHAT.register(
+                (message, signedMessage, sender, parameters, receivedAt) -> {
+                    MinecraftClient client = MinecraftClient.getInstance();
+                    if (!CONFIG.translatePlayerMessages
+                            || client.player == null) {
+                        return;
+                    }
 
-            String senderName = sender == null ? "Server" : sender.getName();
-            if (sender != null && senderName.equalsIgnoreCase(client.getSession().getUsername())) {
-                return;
-            }
-            translator.translate(message.getString(), senderName);
-        });
+                    String senderName =
+                            sender == null ? "Player" : sender.getName();
+                    if (sender != null && senderName.equalsIgnoreCase(
+                            client.getSession().getUsername())) {
+                        return;
+                    }
+                    translator.translate(message.getString(), senderName);
+                });
 
-        // Server notices, join messages and moderation notices arrive as GAME messages.
+        // Server/system chat is a separate opt-in setting.
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             MinecraftClient client = MinecraftClient.getInstance();
-            if (!CONFIG.enabled || !CONFIG.translateServerMessages || overlay || client.player == null) {
+            if (!CONFIG.translateServerMessages
+                    || overlay || client.player == null) {
                 return;
             }
             translator.translate(message.getString(), "Server");
@@ -69,7 +74,8 @@ public final class AutoLangClient implements ClientModInitializer {
         MinecraftClient client = MinecraftClient.getInstance();
         client.execute(() -> {
             if (client.inGameHud != null && client.player != null) {
-                Text line = Text.literal("[AutoLang] " + sender + ": " + translated)
+                Text line = Text.literal(
+                        "[AutoLang] " + sender + ": " + translated)
                         .formatted(Formatting.GRAY);
                 client.inGameHud.getChatHud().addMessage(line);
             }
@@ -81,8 +87,8 @@ public final class AutoLangClient implements ClientModInitializer {
         client.execute(() -> {
             if (client.inGameHud != null && client.player != null) {
                 client.inGameHud.getChatHud().addMessage(
-                        Text.literal("[AutoLang] " + message).formatted(color)
-                );
+                        Text.literal("[AutoLang] " + message)
+                                .formatted(color));
             }
         });
     }
