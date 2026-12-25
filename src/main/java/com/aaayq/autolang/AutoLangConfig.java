@@ -17,6 +17,7 @@ public final class AutoLangConfig {
     private static final Path FILE =
             FabricLoader.getInstance().getConfigDir().resolve("autolang.json");
     private static final int MAX_CONFIG_BYTES = 8192;
+    private volatile String lastSaveError = "";
 
     public volatile boolean translatePlayerMessages = true;
     public volatile boolean translateServerMessages = false;
@@ -120,8 +121,11 @@ public final class AutoLangConfig {
 
             temporary = null;
             restrictPermissions(FILE);
+            lastSaveError = "";
             return true;
         } catch (IOException error) {
+            lastSaveError = error.getClass().getSimpleName() + ": "
+                    + String.valueOf(error.getMessage());
             AutoLangClient.LOGGER.warning(
                     "Could not save AutoLang configuration to "
                             + FILE.toAbsolutePath() + ": "
@@ -141,6 +145,10 @@ public final class AutoLangConfig {
 
     public static Path getConfigFile() {
         return FILE;
+    }
+
+    public String getLastSaveError() {
+        return lastSaveError;
     }
 
     private static String readString(
