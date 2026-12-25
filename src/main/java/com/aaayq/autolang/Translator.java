@@ -1,25 +1,32 @@
 package com.aaayq.autolang;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+
+import net.minecraft.util.Formatting;
 
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** Small, bounded, single-worker translation client. No HTTP library is required. */
+/** Small bounded translator using only Java networking and Minecraft's bundled Gson. */
 final class Translator {
     private static final int MAX_INPUT_CHARS = 500;
     private static final int MAX_OUTPUT_TOKENS = 120;
@@ -30,11 +37,14 @@ final class Translator {
     private final LinkedHashMap<String, String> cache =
             new LinkedHashMap<String, String>(CACHE_SIZE, 0.75f, true) {
                 @Override
-                protected boolean removeEldestEntry(java.util.Map.Entry<String, String> eldest) {
+                protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
                     return size() > CACHE_SIZE;
                 }
             };
-    private final Set<String> pending = new HashSet<String>();
+    private final Map<String, Set<String>> pending = new HashMap<String, Set<String>>();
+
+    private volatile boolean missingKeyNotified;
+    private volatile long lastErrorNotice;
 
     Translator(AutoLangConfig config) {
         this.config = config;
@@ -51,63 +61,111 @@ final class Translator {
     }
 
     void translate(String input, String sender) {
-        if (input == null) {
+        if (!config.enabled || input == null) {
             return;
         }
 
-        String message = input.trim();
-        if (message.length() < 2 || message.length() > MAX_INPUT_CHARS) {
+        final String apiKey = safe(config.apiKey);
+        if (apiKey.isEmpty()) {
+            if (!missingKeyNotified) {
+                missingKeyNotified = true;
+                AutoLangClient.showStatus("API Key 未设置。按 K 打开设置。", Formatting.RED);
+            }
             return;
         }
-        if (message.startsWith("/") || !hasLetters(message) || isAlreadyTargetLanguage(message)) {
+        missingKeyNotified = false;
+
+        final String message = input.trim();
+        if (message.length() < 2 || message.length() > MAX_INPUT_CHARS
+                || message.startsWith("/") || !hasLetters(message)
+                || isAlreadyTargetLanguage(message)) {
             return;
         }
 
-        final String target = config.targetLanguage.trim();
-        final String key = target + '\n' + message;
+        final String target = safe(config.targetLanguage).isEmpty()
+                ? "Chinese (Simplified)" : config.targetLanguage.trim();
+        final String model = safe(config.model).isEmpty() ? "gpt-4o-mini" : config.model.trim();
+        final String endpoint = safe(config.apiUrl).isEmpty()
+                ? "https://api.openai.com/v1/chat/completions" : config.apiUrl.trim();
+        final String key = endpoint + '\n' + model + '\n' + target + '\n' + message;
+        final String displayName = sender == null || sender.trim().isEmpty() ? "Server" : sender;
 
         synchronized (cache) {
             String cached = cache.get(key);
             if (cached != null) {
-                AutoLangClient.showTranslation(sender, cached);
+                AutoLangClient.showTranslation(displayName, cached);
                 return;
             }
         }
 
         synchronized (pending) {
-            if (!pending.add(key)) {
+            Set<String> names = pending.get(key);
+            if (names != null) {
+                names.add(displayName);
                 return;
             }
+            names = new LinkedHashSet<String>();
+            names.add(displayName);
+            pending.put(key, names);
         }
-
-        final String apiKey = config.apiKey;
-        final String apiUrl = config.apiUrl;
-        final String model = config.model;
 
         try {
             worker.execute(() -> {
                 try {
-                    String result = request(apiUrl, apiKey, model, target, message);
+                    String result = request(endpoint, apiKey, model, target, message);
                     if (result != null && !result.trim().isEmpty()) {
                         String clean = result.trim();
                         synchronized (cache) {
                             cache.put(key, clean);
                         }
-                        AutoLangClient.showTranslation(sender, clean);
+
+                        Set<String> names;
+                        synchronized (pending) {
+                            names = pending.remove(key);
+                        }
+                        if (names != null) {
+                            for (String name : names) {
+                                AutoLangClient.showTranslation(name, clean);
+                            }
+                        }
+                        return;
                     }
+                    throw new IOException("API returned an empty translation");
                 } catch (Exception error) {
-                    AutoLangClient.LOGGER.warn("Translation request failed: {}", error.getClass().getSimpleName());
-                } finally {
                     synchronized (pending) {
                         pending.remove(key);
                     }
+                    notifyError(error);
                 }
             });
         } catch (RejectedExecutionException full) {
             synchronized (pending) {
                 pending.remove(key);
             }
+            notifyError(new IOException("请求队列已满，请稍后再试"));
         }
+    }
+
+    private void notifyError(Exception error) {
+        long now = System.currentTimeMillis();
+        if (now - lastErrorNotice < 15000L) {
+            return;
+        }
+        lastErrorNotice = now;
+
+        String message = error.getMessage();
+        if (message == null || message.trim().isEmpty()) {
+            message = error.getClass().getSimpleName();
+        }
+        if (message.length() > 180) {
+            message = message.substring(0, 180);
+        }
+        AutoLangClient.LOGGER.warn("Translation failed: {}", message);
+        AutoLangClient.showStatus("翻译失败：" + message, Formatting.RED);
+    }
+
+    private static String safe(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private static boolean hasLetters(String value) {
@@ -119,9 +177,8 @@ final class Translator {
         return false;
     }
 
-    // Avoid paying for messages already written in the default target language.
     private boolean isAlreadyTargetLanguage(String value) {
-        String target = config.targetLanguage.toLowerCase();
+        String target = safe(config.targetLanguage).toLowerCase();
         if (!target.contains("chinese") && !target.contains("中文") && !target.startsWith("zh")) {
             return false;
         }
@@ -137,7 +194,7 @@ final class Translator {
                 han++;
             }
         }
-        return han >= 2 && han * 2 >= letters;
+        return han >= 4 && han * 3 >= letters * 2;
     }
 
     private static String request(String endpoint, String apiKey, String model,
@@ -147,6 +204,7 @@ final class Translator {
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(20000);
         connection.setDoOutput(true);
+        connection.setUseCaches(false);
         connection.setRequestProperty("Authorization", "Bearer " + apiKey);
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         connection.setRequestProperty("Accept", "application/json");
@@ -160,7 +218,8 @@ final class Translator {
         JsonArray messages = new JsonArray();
         JsonObject system = new JsonObject();
         system.addProperty("role", "system");
-        system.addProperty("content", "Translate into " + target + ". Return only the translation. Preserve names, URLs and game terms.");
+        system.addProperty("content",
+                "Translate into " + target + ". Output only the translation. Preserve names, URLs and game terms.");
         messages.add(system);
 
         JsonObject user = new JsonObject();
@@ -180,33 +239,58 @@ final class Translator {
             int status = connection.getResponseCode();
             InputStream stream = status >= 200 && status < 300
                     ? connection.getInputStream() : connection.getErrorStream();
+            String response = readBody(stream);
 
             if (status < 200 || status >= 300) {
-                if (stream != null) {
-                    stream.close();
-                }
-                throw new java.io.IOException("HTTP " + status);
+                throw new IOException("HTTP " + status + ": " + extractApiError(response));
             }
 
-            String response;
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                StringBuilder text = new StringBuilder();
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    text.append(line);
-                }
-                response = text.toString();
+            JsonObject root = JsonParser.parseString(response).getAsJsonObject();
+            JsonArray choices = root.getAsJsonArray("choices");
+            if (choices == null || choices.size() == 0) {
+                throw new IOException("API response has no choices");
             }
 
-            return JsonParser.parseString(response)
-                    .getAsJsonObject()
-                    .getAsJsonArray("choices")
-                    .get(0).getAsJsonObject()
-                    .getAsJsonObject("message")
-                    .get("content").getAsString();
+            JsonObject choice = choices.get(0).getAsJsonObject();
+            JsonObject resultMessage = choice.getAsJsonObject("message");
+            if (resultMessage == null || !resultMessage.has("content")) {
+                throw new IOException("API response has no message content");
+            }
+            JsonElement content = resultMessage.get("content");
+            return content == null || content.isJsonNull() ? "" : content.getAsString();
         } finally {
             connection.disconnect();
         }
+    }
+
+    private static String readBody(InputStream stream) throws IOException {
+        if (stream == null) {
+            return "";
+        }
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+            StringBuilder text = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                text.append(line);
+                if (text.length() > 16000) {
+                    throw new IOException("API response too large");
+                }
+            }
+            return text.toString();
+        }
+    }
+
+    private static String extractApiError(String response) {
+        try {
+            JsonObject root = JsonParser.parseString(response).getAsJsonObject();
+            JsonObject error = root.getAsJsonObject("error");
+            if (error != null && error.has("message")) {
+                return error.get("message").getAsString();
+            }
+        } catch (Exception ignored) {
+            // Return a short generic reason for non-JSON proxy/server errors.
+        }
+        return response == null || response.isEmpty() ? "empty error response" : response;
     }
 }
