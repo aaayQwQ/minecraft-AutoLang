@@ -19,38 +19,28 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        java: [17]
     steps:
-      - name: Download source
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p source
-          curl --fail --location --silent --show-error \
-            https://codeload.github.com/aaayQwQ/minecraft-AutoLang/tar.gz/${{ github.sha }} \
-            | tar -xz --strip-components=1 -C source
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Set up Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: ${{ matrix.java }}
+          java-version: '17'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
 
       - name: Build and run checks
-        working-directory: source
-        run: gradle --no-daemon clean check build
+        shell: bash
+        run: ./gradlew --no-daemon build
 
       - name: Audit jar contents and calculate checksum
-        working-directory: source
         shell: bash
         run: |
           set -euo pipefail
-          JAR="build/libs/AutoLang-1.0.7.jar"
+          JAR="$(ls build/libs/AutoLang-*.jar | grep -v -- '-sources.jar')"
           test -s "$JAR"
 
           if grep -RInE '^import (com\.google\.gson|com\.terraformersmc|org\.apache|org\.slf4j|org\.lwjgl|okhttp3|retrofit2)' src/main/java; then
@@ -66,6 +56,7 @@ jobs:
           fi
 
           jdeps --ignore-missing-deps -summary "$JAR" | tee build/JAR-MODULES.txt
+
           cat > build/Checksum.java <<'EOF'
           import java.nio.file.*;
           import java.security.*;
@@ -75,19 +66,19 @@ jobs:
                       .digest(Files.readAllBytes(Paths.get(args[0])));
                   StringBuilder out = new StringBuilder();
                   for (byte value : hash) out.append(String.format("%02x", value & 0xff));
-                  System.out.println(out + "  " + args[0]);
+                  System.out.println(out + "  " + Paths.get(args[0]).getFileName());
               }
           }
           EOF
-          java build/Checksum.java "$JAR" | tee build/AutoLang-1.0.7.jar.sha256
+          java build/Checksum.java "$JAR" | tee "build/$(basename "$JAR").sha256"
 
       - name: Upload verified mod
         uses: actions/upload-artifact@v4
         with:
-          name: AutoLang-${{ matrix.os }}-Java-${{ matrix.java }}-verified
+          name: AutoLang-${{ matrix.os }}-verified
           path: |
-            source/build/libs/AutoLang-1.0.7.jar
-            source/build/AutoLang-1.0.7.jar.sha256
-            source/build/JAR-CONTENTS.txt
-            source/build/JAR-MODULES.txt
+            build/libs/AutoLang-*.jar
+            build/*.sha256
+            build/JAR-CONTENTS.txt
+            build/JAR-MODULES.txt
           if-no-files-found: error

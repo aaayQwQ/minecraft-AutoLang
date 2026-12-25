@@ -4,7 +4,10 @@ plugins {
 
 version = '1.0.9'
 group = 'com.aaayq.autolang'
-archivesBaseName = 'AutoLang'
+
+base {
+    archivesName = 'AutoLang'
+}
 
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
