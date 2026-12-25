@@ -277,15 +277,15 @@ final class Translator {
 
     private static String readBody(InputStream stream) throws IOException {
         if (stream == null) return "";
-        try (InputStream input = stream) {
+        try (InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
             StringBuilder text = new StringBuilder();
-            byte[] buffer = new byte[1024];
+            char[] buffer = new char[1024];
             int count;
-            while ((count = input.read(buffer)) != -1) {
+            while ((count = reader.read(buffer)) != -1) {
                 if (text.length() + count > 16000) {
-                    throw new IOException("API 响应超过 16 KB 限制");
+                    throw new IOException("API 响应超过 16 KB 字符限制");
                 }
-                text.append(new String(buffer, 0, count, StandardCharsets.UTF_8));
+                text.append(buffer, 0, count);
             }
             return text.toString();
         }
