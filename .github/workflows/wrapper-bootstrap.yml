@@ -37,12 +37,11 @@ jobs:
       - name: Generate wrapper
         run: gradle --no-daemon wrapper --gradle-version 8.7
 
-      - name: Fetch README and verify checksum
+      - name: Decode README and verify checksum
         run: |
-          curl --fail --location --silent --show-error \
-            -o README.md \
-            'https://cdn1.qwenlm.ai/artifacts/d18205e071522604bae7a9c69a48254a/f8f48038-a673-587e-adf0-a8a14bb3427c/1c186f09-cf89-46ca-b0e7-5be7220a73fc?key=9e72201296972da160f8e975a158d290.dfce3666c0dea1a84741f64bb3bc298b400bd4b1a43f317493ef2caee1dda1de'
+          base64 -d .github/readme-payload.b64 > README.md
           echo '8bf70e8325cfe5430f8cf436497a728848a5b45e8d997cbc059a6c926c721244  README.md' | sha256sum --check
+          git rm -q .github/readme-payload.b64
 
       - name: Commit wrapper and README
         run: |
