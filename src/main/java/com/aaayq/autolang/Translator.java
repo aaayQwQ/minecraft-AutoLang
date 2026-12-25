@@ -7,6 +7,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -30,6 +32,7 @@ final class Translator {
     private static final int MAX_OUTPUT_CHARS = 1200;
     private static final int MAX_OUTPUT_TOKENS = 384;
     private static final int MAX_RESPONSE_CHARS = 24000;
+    private static final int MAX_ERROR_DETAIL_CHARS = 280;
     private static final int CACHE_SIZE = 128;
     private static final int QUEUE_SIZE = 16;
     private static final int MAX_PENDING_REQUESTS = QUEUE_SIZE + 1;
@@ -315,8 +318,8 @@ final class Translator {
         if (message == null || message.trim().isEmpty()) {
             message = error.getClass().getSimpleName();
         }
-        if (message.length() > 160) {
-            message = message.substring(0, 160);
+        if (message.length() > 420) {
+            message = message.substring(0, 420);
         }
         AutoLangClient.LOGGER.warning("Translation failed: " + message);
         AutoLangClient.showStatus(
@@ -418,7 +421,8 @@ final class Translator {
             String protocol,
             String target,
             String message) throws Exception {
-        URL url = new URL(endpoint);
+        String resolvedEndpoint = normalizeEndpoint(endpoint, protocol);
+        URL url = new URL(resolvedEndpoint);
         int port = url.getPort();
         if (!"https".equalsIgnoreCase(url.getProtocol())
                 || url.getHost().isEmpty()
@@ -450,36 +454,7 @@ final class Translator {
                 "Content-Type", "application/json; charset=utf-8");
         connection.setRequestProperty("Accept", "application/json");
 
-        Map<String, Object> body = new LinkedHashMap<String, Object>();
-        body.put("model", model);
-        body.put("max_tokens", Integer.valueOf(MAX_OUTPUT_TOKENS));
-        String systemPrompt = "Translate into " + target
-                + ". Output only the translation. Preserve names, URLs and game terms.";
-        if ("anthropic".equals(protocol)) {
-            body.put("temperature", Integer.valueOf(0));
-            body.put("system", systemPrompt);
-            List<Object> messages = new ArrayList<Object>(1);
-            Map<String, Object> user = new LinkedHashMap<String, Object>();
-            user.put("role", "user");
-            user.put("content", message);
-            messages.add(user);
-            body.put("messages", messages);
-        } else {
-            body.put("temperature", Integer.valueOf(0));
-            body.put("stream", Boolean.FALSE);
-            List<Object> messages = new ArrayList<Object>(2);
-            Map<String, Object> system = new LinkedHashMap<String, Object>();
-            system.put("role", "system");
-            system.put("content", systemPrompt);
-            messages.add(system);
-            Map<String, Object> user = new LinkedHashMap<String, Object>();
-            user.put("role", "user");
-            user.put("content", message);
-            messages.add(user);
-            body.put("messages", messages);
-        }
-
-        byte[] bytes = MiniJson.stringify(body)
+        byte[] bytes = buildRequestBody(protocol, model, target, message)
                 .getBytes(StandardCharsets.UTF_8);
 
         try {
@@ -495,15 +470,27 @@ final class Translator {
             String response = readBody(stream);
 
             if (status < 200 || status >= 300) {
-                String detail = response.replaceAll("\\s+", " ").trim();
-                if (!apiKey.isEmpty()) {
-                    detail = detail.replace(apiKey, "[redacted]");
+                String detail = extractErrorDetail(response, apiKey);
+                StringBuilder failure = new StringBuilder(httpError(status));
+                failure.append("；接口：").append(describeEndpoint(url));
+                failure.append("；模型：").append(model);
+                if (!detail.isEmpty()) {
+                    failure.append("；服务端信息：").append(detail);
                 }
-                if (detail.length() > 120) {
-                    detail = detail.substring(0, 120);
+                String requestId = firstNonEmpty(
+                        connection.getHeaderField("x-request-id"),
+                        connection.getHeaderField("request-id"),
+                        connection.getHeaderField("anthropic-request-id"));
+                if (!requestId.isEmpty()) {
+                    failure.append("；请求 ID：").append(requestId);
                 }
-                throw new IOException(httpError(status)
-                        + (detail.isEmpty() ? "" : "：" + detail));
+                if (status >= 300 && status < 400) {
+                    String location = connection.getHeaderField("Location");
+                    if (location != null && !location.trim().isEmpty()) {
+                        failure.append("；重定向目标：").append(safeLocation(location));
+                    }
+                }
+                throw new IOException(failure.toString());
             }
 
             Map<String, Object> root = MiniJson.object(MiniJson.parse(response));
@@ -537,6 +524,177 @@ final class Translator {
         }
     }
 
+
+    /**
+     * Accepts either a complete endpoint URL or the provider's API root.
+     * Root URLs and /v1 base URLs are expanded to the standard endpoint;
+     * custom gateway paths and already-complete endpoints are left intact.
+     */
+    static String normalizeEndpoint(String endpoint, String protocol) throws IOException {
+        final URI uri;
+        try {
+            uri = new URI(safe(endpoint));
+        } catch (URISyntaxException invalid) {
+            throw new IOException("API 地址格式无效", invalid);
+        }
+
+        int port = uri.getPort();
+        if (!"https".equalsIgnoreCase(uri.getScheme())
+                || uri.getHost() == null || uri.getHost().isEmpty()
+                || uri.getRawUserInfo() != null
+                || uri.getRawFragment() != null
+                || port == 0 || port > 65535) {
+            throw new IOException(
+                    "API 地址必须是有效 HTTPS 地址，且不能包含账号、密码或片段");
+        }
+
+        String suffix;
+        if ("anthropic".equals(protocol)) {
+            suffix = "/messages";
+        } else if ("openai".equals(protocol)) {
+            suffix = "/chat/completions";
+        } else {
+            throw new IOException("不支持的协议：" + protocol);
+        }
+
+        String path = uri.getRawPath();
+        if (path == null) path = "";
+        while (path.length() > 1 && path.endsWith("/")) {
+            path = path.substring(0, path.length() - 1);
+        }
+
+        String lowerPath = path.toLowerCase(Locale.ROOT);
+        if (path.isEmpty() || "/".equals(path)) {
+            path = "/v1" + suffix;
+        } else if (lowerPath.endsWith(suffix)) {
+            // The caller already supplied the complete endpoint.
+        } else if (lowerPath.endsWith("/v1")) {
+            path += suffix;
+        }
+
+        StringBuilder resolved = new StringBuilder();
+        resolved.append(uri.getScheme()).append("://")
+                .append(uri.getRawAuthority()).append(path);
+        if (uri.getRawQuery() != null) {
+            resolved.append('?').append(uri.getRawQuery());
+        }
+        return resolved.toString();
+    }
+
+    /** Builds the wire-format JSON independently so protocol shape is testable. */
+    static String buildRequestBody(
+            String protocol, String model, String target, String message) {
+        Map<String, Object> body = new LinkedHashMap<String, Object>();
+        body.put("model", model);
+        body.put("max_tokens", Integer.valueOf(MAX_OUTPUT_TOKENS));
+        String systemPrompt = "Translate into " + target
+                + ". Output only the translation. Preserve names, URLs and game terms.";
+
+        List<Object> messages = new ArrayList<Object>(2);
+        if ("anthropic".equals(protocol)) {
+            // Anthropic Messages API uses a top-level system field.
+            // Leave temperature unset for compatibility across Claude models.
+            body.put("system", systemPrompt);
+            Map<String, Object> user = new LinkedHashMap<String, Object>();
+            user.put("role", "user");
+            user.put("content", message);
+            messages.add(user);
+        } else {
+            body.put("temperature", Integer.valueOf(0));
+            body.put("stream", Boolean.FALSE);
+            Map<String, Object> system = new LinkedHashMap<String, Object>();
+            system.put("role", "system");
+            system.put("content", systemPrompt);
+            messages.add(system);
+            Map<String, Object> user = new LinkedHashMap<String, Object>();
+            user.put("role", "user");
+            user.put("content", message);
+            messages.add(user);
+        }
+        body.put("messages", messages);
+        return MiniJson.stringify(body);
+    }
+
+    private static String extractErrorDetail(String response, String apiKey) {
+        String detail = "";
+        try {
+            Map<String, Object> root = MiniJson.object(MiniJson.parse(response));
+            Object errorValue = root.get("error");
+            if (errorValue instanceof Map) {
+                Map<String, Object> error = MiniJson.object(errorValue);
+                detail = MiniJson.string(error.get("message"), "");
+                if (detail.isEmpty()) {
+                    detail = MiniJson.string(error.get("detail"), "");
+                }
+                String type = MiniJson.string(error.get("type"), "");
+                String code = error.get("code") == null
+                        ? "" : String.valueOf(error.get("code"));
+                if (!type.isEmpty() && !detail.contains(type)) {
+                    detail = detail.isEmpty() ? type : detail + " (" + type + ")";
+                }
+                if (!code.isEmpty() && !detail.contains(code)) {
+                    detail = detail.isEmpty() ? code : detail + " [code=" + code + "]";
+                }
+            } else if (errorValue instanceof String) {
+                detail = (String) errorValue;
+            }
+            if (detail.isEmpty()) {
+                detail = MiniJson.string(root.get("message"), "");
+            }
+            if (detail.isEmpty()) {
+                detail = MiniJson.string(root.get("detail"), "");
+            }
+        } catch (RuntimeException ignored) {
+            // Non-JSON gateways often return a useful HTML/text error page.
+        }
+
+        if (detail.isEmpty()) {
+            detail = response == null ? "" : response;
+        }
+        if (apiKey != null && !apiKey.isEmpty()) {
+            detail = detail.replace(apiKey, "[redacted]");
+        }
+        detail = detail.replaceAll("[\\r\\n\\t]+", " ")
+                .replaceAll("\\s+", " ").trim();
+        if (detail.length() > MAX_ERROR_DETAIL_CHARS) {
+            detail = detail.substring(0, MAX_ERROR_DETAIL_CHARS) + "...";
+        }
+        return detail;
+    }
+
+    private static String describeEndpoint(URL url) {
+        StringBuilder result = new StringBuilder();
+        result.append(url.getProtocol()).append("://").append(url.getHost());
+        if (url.getPort() >= 0) result.append(':').append(url.getPort());
+        String path = url.getPath();
+        result.append(path == null || path.isEmpty() ? "/" : path);
+        return result.toString();
+    }
+
+    private static String safeLocation(String location) {
+        try {
+            URI uri = new URI(location);
+            if (uri.getHost() == null) return "[重定向地址已隐藏]";
+            StringBuilder result = new StringBuilder();
+            result.append(uri.getScheme()).append("://").append(uri.getHost());
+            if (uri.getPort() >= 0) result.append(':').append(uri.getPort());
+            String path = uri.getRawPath();
+            result.append(path == null || path.isEmpty() ? "/" : path);
+            return result.toString();
+        } catch (Exception ignored) {
+            return "[重定向地址已隐藏]";
+        }
+    }
+
+    private static String firstNonEmpty(String... values) {
+        for (String value : values) {
+            if (value != null && !value.trim().isEmpty()) {
+                return value.trim();
+            }
+        }
+        return "";
+    }
+
     private static String httpError(int status) {
         switch (status) {
             case 401:
@@ -544,7 +702,7 @@ final class Translator {
             case 403:
                 return "HTTP 403：API 权限不足";
             case 404:
-                return "HTTP 404：API 地址或模型不存在";
+                return "HTTP 404：服务端未找到接口路径或模型";
             case 429:
                 return "HTTP 429：API 限流或额度不足";
             default:

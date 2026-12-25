@@ -22,6 +22,36 @@ public final class TranslatorSelfTest {
                 "This is an English sentence.", "Chinese"),
                 "English text is not detected as Chinese");
 
+        require("https://api.example.test/v1/chat/completions".equals(
+                Translator.normalizeEndpoint("https://api.example.test", "openai")),
+                "OpenAI root URL is expanded");
+        require("https://api.example.test/v1/chat/completions".equals(
+                Translator.normalizeEndpoint("https://api.example.test/v1/", "openai")),
+                "OpenAI v1 base URL is expanded");
+        require("https://api.example.test/v1/chat/completions".equals(
+                Translator.normalizeEndpoint(
+                        "https://api.example.test/v1/chat/completions", "openai")),
+                "complete OpenAI endpoint is preserved");
+        require("https://api.example.test/v1/messages".equals(
+                Translator.normalizeEndpoint("https://api.example.test/v1", "anthropic")),
+                "Anthropic v1 base URL is expanded");
+        require("https://gateway.example.test/custom/chat".equals(
+                Translator.normalizeEndpoint("https://gateway.example.test/custom/chat", "openai")),
+                "custom gateway paths are preserved");
+
+        java.util.Map<String, Object> openai = MiniJson.object(MiniJson.parse(
+                Translator.buildRequestBody(
+                        "openai", "qwen-test", "Chinese", "hello")));
+        require(openai.containsKey("temperature") && openai.containsKey("stream"),
+                "OpenAI request has Chat Completions parameters");
+        java.util.Map<String, Object> anthropic = MiniJson.object(MiniJson.parse(
+                Translator.buildRequestBody(
+                        "anthropic", "claude-test", "Chinese", "hello")));
+        require(anthropic.containsKey("system")
+                        && !anthropic.containsKey("temperature")
+                        && !anthropic.containsKey("stream"),
+                "Anthropic request uses Messages API shape");
+
         System.out.println("TranslatorSelfTest: PASS");
     }
 
