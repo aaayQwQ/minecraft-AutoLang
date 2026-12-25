@@ -3,6 +3,9 @@ name: Bootstrap Gradle Wrapper
 # One-time helper: commits the binary gradle-wrapper.jar and the UTF-8
 # README.md, neither of which can be pushed through the text-only GitHub
 # contents API used by the maintainer tooling. Remove after use.
+#
+# This repository uses the SHA-256 object format, so actions/checkout
+# (SHA-1 based) cannot fetch github.sha. Clone by branch name instead.
 
 on:
   workflow_dispatch:
@@ -15,8 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Clone repository
+        run: |
+          git clone --depth 1 --branch "${{ github.ref_name }}" \
+            "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" .
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -48,5 +53,5 @@ jobs:
             echo "Nothing to commit"
           else
             git commit -m "Add Gradle Wrapper and README"
-            git push
+            git push origin HEAD:"${{ github.ref_name }}"
           fi

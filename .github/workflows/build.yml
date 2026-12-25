@@ -20,8 +20,16 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      # This repository uses the SHA-256 object format, which
+      # actions/checkout (SHA-1 based) cannot fetch. Download the exact
+      # commit as a source tarball instead.
+      - name: Download source
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error \
+            https://codeload.github.com/${{ github.repository }}/tar.gz/${{ github.sha }} \
+            | tar -xz --strip-components=1
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
