@@ -90,18 +90,6 @@ public final class AutoLangClient implements ClientModInitializer {
             }
         });
 
-    private static ChatMessageClassifier.Match classifyGameMessage(
-            String rawMessage, MinecraftClient client) {
-        if (rawMessage == null || client.getNetworkHandler() == null) return null;
-
-        java.util.List<String> knownNames = new java.util.ArrayList<String>();
-        for (PlayerListEntry entry : client.getNetworkHandler().getPlayerList()) {
-            if (entry.getProfile() != null) knownNames.add(entry.getProfile().getName());
-            if (entry.getDisplayName() != null) knownNames.add(entry.getDisplayName().getString());
-        }
-        return ChatMessageClassifier.classify(rawMessage, knownNames);
-    }
-
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             Translator current = translator;
             if (current != null) {
@@ -112,6 +100,18 @@ public final class AutoLangClient implements ClientModInitializer {
 
         LOGGER.info("AutoLang initialized. Config: "
                 + CONFIG.getConfigPath() + ". Press K to open settings.");
+    }
+
+    private static ChatMessageClassifier.Match classifyGameMessage(
+            String rawMessage, MinecraftClient client) {
+        if (rawMessage == null || client.getNetworkHandler() == null) return null;
+
+        java.util.List<String> knownNames = new java.util.ArrayList<String>();
+        for (PlayerListEntry entry : client.getNetworkHandler().getPlayerList()) {
+            if (entry.getProfile() != null) knownNames.add(entry.getProfile().getName());
+            if (entry.getDisplayName() != null) knownNames.add(entry.getDisplayName().getString());
+        }
+        return ChatMessageClassifier.classify(rawMessage, knownNames);
     }
 
     static void testApi(Consumer<String> completion) {

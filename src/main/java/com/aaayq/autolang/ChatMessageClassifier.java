@@ -45,8 +45,9 @@ final class ChatMessageClassifier {
         if (message.length() <= prefix.length()
                 || !message.regionMatches(true, 0, prefix, 0, prefix.length())) return null;
         int start = prefix.length();
+        boolean colonDelimiter = prefix.endsWith(":") || prefix.endsWith("：");
         while (start < message.length() && Character.isWhitespace(message.charAt(start))) start++;
-        if (start == prefix.length() || start >= message.length()) return null;
+        if ((!colonDelimiter && start == prefix.length()) || start >= message.length()) return null;
         String body = message.substring(start).trim();
         return body.isEmpty() ? null : new Match(sender, body);
     }
