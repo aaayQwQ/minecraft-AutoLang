@@ -552,8 +552,8 @@ final class Translator {
 
     private static String shortResult(String value) {
         if (value == null || value.trim().isEmpty()) return "(空)";
-        String result = value.replaceAll("[\\\\r\\\\n\\\\t]+", " ")
-                .replaceAll("\\\\s+", " ").trim();
+        String result = value.replaceAll("[\\r\\n\\t]+", " ")
+                .replaceAll("\\s+", " ").trim();
         return result.length() > 80 ? result.substring(0, 80) + "..." : result;
     }
 
@@ -572,7 +572,11 @@ final class Translator {
                 Map<String, Object> choice = MiniJson.object(((List<?>) choices).get(0));
                 Map<String, Object> message = MiniJson.object(choice.get("message"));
                 Object content = message.get("content");
-                if (content instanceof String) return (String) content;
+                if (content instanceof String) {
+                    String text = ((String) content).trim();
+                    if (text.isEmpty()) throw new IOException("API 响应中没有翻译内容");
+                    return text;
+                }
                 blocks = content;
             }
 
@@ -590,7 +594,9 @@ final class Translator {
             if (combined.length() == 0) {
                 throw new IOException("API 响应中没有翻译内容");
             }
-            return combined.toString();
+            String text = combined.toString().trim();
+            if (text.isEmpty()) throw new IOException("API 响应中没有翻译内容");
+            return text;
         } catch (IllegalArgumentException malformed) {
             throw new IOException("API 响应 JSON 格式不正确", malformed);
         }

@@ -42,7 +42,7 @@ jobs:
 
       - name: Build and run checks
         shell: bash
-        run: ./gradlew --no-daemon build
+        run: bash ./gradlew --no-daemon clean build
 
       - name: Audit jar contents and calculate checksum
         shell: bash

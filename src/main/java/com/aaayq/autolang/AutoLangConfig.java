@@ -58,6 +58,7 @@ public final class AutoLangConfig {
                 return;
             }
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                lastAttemptedFingerprint = null;
                 throw new IOException("配置路径不是普通文件");
             }
 
@@ -126,10 +127,12 @@ public final class AutoLangConfig {
                 return;
             }
             if (Files.isSymbolicLink(file)) {
+                lastAttemptedFingerprint = null;
                 recordErrorIfChanged("配置文件不能是符号链接");
                 return;
             }
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                lastAttemptedFingerprint = null;
                 recordErrorIfChanged("配置路径不是普通文件");
                 return;
             }
