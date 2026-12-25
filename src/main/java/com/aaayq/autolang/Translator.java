@@ -370,7 +370,7 @@ final class Translator {
         return false;
     }
 
-    private static boolean isAlreadyTargetLanguage(String value, String target) {
+    static boolean isAlreadyTargetLanguage(String value, String target) {
         String language = target.toLowerCase(Locale.ROOT);
         if (!language.contains("chinese")
                 && !language.contains("中文")
@@ -378,18 +378,22 @@ final class Translator {
             return false;
         }
 
-        int letters = 0;
         int han = 0;
-        for (int i = 0; i < value.length(); i++) {
-            char ch = value.charAt(i);
-            if (Character.isLetter(ch)) {
-                letters++;
+        int otherLetters = 0;
+        for (int offset = 0; offset < value.length();) {
+            int codePoint = value.codePointAt(offset);
+            offset += Character.charCount(codePoint);
+            if (!Character.isLetter(codePoint)) {
+                continue;
             }
-            if (ch >= '\u4E00' && ch <= '\u9FFF') {
+            if (Character.UnicodeScript.of(codePoint)
+                    == Character.UnicodeScript.HAN) {
                 han++;
+            } else {
+                otherLetters++;
             }
         }
-        return han >= 8 && han >= letters * 2;
+        return han >= 8 && han >= otherLetters * 2;
     }
 
     private static String request(
