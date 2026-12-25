@@ -103,9 +103,18 @@ final class Translator {
         clearMissingKeyNotice();
 
         String endpoint = safe(config.apiUrl);
-        String model = safe(config.model);\n        String protocol = defaulted(config.protocol, "openai").toLowerCase(Locale.ROOT);
+        String model = safe(config.model);
+        String protocol = defaulted(config.protocol, "openai").toLowerCase(Locale.ROOT);
 
-        if (!"openai".equals(protocol) && !"anthropic".equals(protocol)) {\n            notifyError(new IOException("不支持的协议：" + protocol));\n            return;\n        }\n        if (model.isEmpty()) {\n            notifyError(new IOException("尚未填写模型名称。请在 autolang.json 中填写 model。"));\n            return;\n        }\n        if (endpoint.isEmpty()) {
+        if (!"openai".equals(protocol) && !"anthropic".equals(protocol)) {
+            notifyError(new IOException("不支持的协议：" + protocol));
+            return;
+        }
+        if (model.isEmpty()) {
+            notifyError(new IOException("尚未填写模型名称。请在 autolang.json 中填写 model。"));
+            return;
+        }
+        if (endpoint.isEmpty()) {
             notifyError(new IOException("尚未填写 API 地址。按 K 打开设置。"));
             return;
         }
@@ -118,7 +127,7 @@ final class Translator {
         }
 
         String requestKey = makeRequestKey(
-                apiKey, endpoint, model, target, message);
+                apiKey, endpoint, model + "|" + protocol, target, message);
         String displayName = sender == null || sender.trim().isEmpty()
                 ? "Player" : sender.trim();
 
@@ -163,6 +172,7 @@ final class Translator {
                     endpoint,
                     apiKey,
                     model,
+                    protocol,
                     target,
                     message));
         } catch (RejectedExecutionException full) {
@@ -181,6 +191,7 @@ final class Translator {
             String endpoint,
             String apiKey,
             String model,
+            String protocol,
             String target,
             String message) {
         try {
@@ -190,7 +201,7 @@ final class Translator {
             }
 
             String result = request(
-                    endpoint, apiKey, model, target, message);
+                    endpoint, apiKey, model, protocol, target, message);
             String translated = result == null ? "" : result.trim();
             if (translated.isEmpty()) {
                 throw new IOException("API 返回了空翻译");
@@ -404,6 +415,7 @@ final class Translator {
             String endpoint,
             String apiKey,
             String model,
+            String protocol,
             String target,
             String message) throws Exception {
         URL url = new URL(endpoint);
@@ -428,7 +440,12 @@ final class Translator {
         connection.setDoOutput(true);
         connection.setUseCaches(false);
         connection.setRequestProperty("Cache-Control", "no-store");
-        if ("anthropic".equals(protocol)) {\n            connection.setRequestProperty("x-api-key", apiKey);\n            connection.setRequestProperty("anthropic-version", "2023-06-01");\n        } else {\n            connection.setRequestProperty("Authorization", "Bearer " + apiKey);\n        }
+        if ("anthropic".equals(protocol)) {
+            connection.setRequestProperty("x-api-key", apiKey);
+            connection.setRequestProperty("anthropic-version", "2023-06-01");
+        } else {
+            connection.setRequestProperty("Authorization", "Bearer " + apiKey);
+        }
         connection.setRequestProperty(
                 "Content-Type", "application/json; charset=utf-8");
         connection.setRequestProperty("Accept", "application/json");
