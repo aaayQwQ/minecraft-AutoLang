@@ -81,9 +81,12 @@ final class Translator {
 
         final String target = safe(config.targetLanguage).isEmpty()
                 ? "Chinese (Simplified)" : config.targetLanguage.trim();
+        if (target.length() > 64) {
+            notifyError(new IOException("目标语言名称过长"));
+            return;
+        }
         final String model = safe(config.model).isEmpty() ? "gpt-4o-mini" : config.model.trim();
-        final String endpoint = safe(config.apiUrl).isEmpty()
-                ? "https://api.openai.com/v1/chat/completions" : config.apiUrl.trim();
+        final String endpoint = "https://api.openai.com/v1/chat/completions";
         final String key = endpoint + '\n' + model + '\n' + target + '\n' + message;
         final String displayName = sender == null || sender.trim().isEmpty() ? "Server" : sender;
 
@@ -98,7 +101,7 @@ final class Translator {
         synchronized (pending) {
             Set<String> names = pending.get(key);
             if (names != null) {
-                names.add(displayName);
+                if (names.size() < 16) names.add(displayName);
                 return;
             }
             names = new LinkedHashSet<String>();
@@ -193,20 +196,26 @@ final class Translator {
     private static String request(String endpoint, String apiKey, String model,
                                   String target, String message) throws Exception {
         URL url = new URL(endpoint);
-        if (!"https".equalsIgnoreCase(url.getProtocol())) {
-            throw new IOException("API 地址必须使用 HTTPS");
-        }
-        if (url.getUserInfo() != null) {
-            throw new IOException("API 地址不能包含用户名或密码");
+        if (!"https".equalsIgnoreCase(url.getProtocol())
+                || !"api.openai.com".equalsIgnoreCase(url.getHost())
+                || (url.getPort() != -1 && url.getPort() != 443)
+                || url.getUserInfo() != null
+                || url.getQuery() != null
+                || url.getRef() != null
+                || !"/v1/chat/completions".equals(url.getPath())) {
+            throw new IOException("仅允许连接官方 OpenAI API 地址");
         }
 
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setInstanceFollowRedirects(false);
+        connection.setAllowUserInteraction(false);
         connection.setRequestMethod("POST");
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(20000);
         connection.setDoOutput(true);
         connection.setUseCaches(false);
+        connection.setRequestProperty("Cache-Control", "no-store");
+        connection.setRequestProperty("Pragma", "no-cache");
         connection.setRequestProperty("Authorization", "Bearer " + apiKey);
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         connection.setRequestProperty("Accept", "application/json");
@@ -244,7 +253,8 @@ final class Translator {
             String response = readBody(stream);
 
             if (status < 200 || status >= 300) {
-                throw new IOException("HTTP " + status + ": " + extractApiError(response));
+                // Do not expose remote error bodies in chat or logs.
+                throw new IOException("OpenAI API 返回 HTTP " + status);
             }
 
             Map<String, Object> root = MiniJson.object(MiniJson.parse(response));
@@ -267,31 +277,18 @@ final class Translator {
 
     private static String readBody(InputStream stream) throws IOException {
         if (stream == null) return "";
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+        try (InputStream input = stream) {
             StringBuilder text = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                text.append(line);
-                if (text.length() > 16000) {
-                    throw new IOException("API response too large");
+            byte[] buffer = new byte[1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                if (text.length() + count > 16000) {
+                    throw new IOException("API 响应超过 16 KB 限制");
                 }
+                text.append(new String(buffer, 0, count, StandardCharsets.UTF_8));
             }
             return text.toString();
         }
     }
 
-    private static String extractApiError(String response) {
-        try {
-            Map<String, Object> root = MiniJson.object(MiniJson.parse(response));
-            Object errorValue = root.get("error");
-            if (errorValue instanceof Map) {
-                Object message = ((Map<?, ?>) errorValue).get("message");
-                if (message instanceof String) return (String) message;
-            }
-        } catch (Exception ignored) {
-            // Use a generic HTTP error for non-JSON responses.
-        }
-        return response == null || response.isEmpty() ? "empty error response" : response;
-    }
 }
