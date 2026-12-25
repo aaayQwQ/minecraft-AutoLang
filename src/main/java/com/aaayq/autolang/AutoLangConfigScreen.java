@@ -97,7 +97,7 @@ public final class AutoLangConfigScreen extends Screen {
 
         int x = width / 2 - 140;
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 20, 0xFFFFFF);
-        context.drawTextWithShadow(textRenderer, "粘贴 API Key；按 K 可随时重新打开此设置。", x, 39, 0xFFFF55);
+        context.drawTextWithShadow(textRenderer, "粘贴 API Key；按 K 可随时重新打开此设置。", x, 31, 0xFFFF55);
         context.drawTextWithShadow(textRenderer, "OpenAI API Key", x, 43, 0xA0A0A0);
         context.drawTextWithShadow(textRenderer, "API 地址（默认无需修改）", x, 87, 0xA0A0A0);
         context.drawTextWithShadow(textRenderer, "模型名称", x, 131, 0xA0A0A0);
