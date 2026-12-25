@@ -34,7 +34,8 @@ public final class AutoLangConfigScreen extends Screen {
         apiUrlField = addDrawableChild(new TextFieldWidget(
                 textRenderer, x, y + 44, 280, 20, Text.literal("API 地址")));
         apiUrlField.setMaxLength(512);
-        apiUrlField.setText(AutoLangClient.CONFIG.apiUrl);
+        apiUrlField.setText("https://api.openai.com/v1/chat/completions");
+        apiUrlField.setEditable(false);
 
         modelField = addDrawableChild(new TextFieldWidget(
                 textRenderer, x, y + 88, 280, 20, Text.literal("模型名称")));
@@ -75,7 +76,7 @@ public final class AutoLangConfigScreen extends Screen {
         AutoLangConfig config = AutoLangClient.CONFIG;
         config.enabled = enabledValue;
         config.apiKey = apiKeyField.getText().trim();
-        config.apiUrl = nonEmpty(apiUrlField.getText(), "https://api.openai.com/v1/chat/completions");
+        config.apiUrl = "https://api.openai.com/v1/chat/completions";
         config.model = nonEmpty(modelField.getText(), "gpt-4o-mini");
         config.targetLanguage = nonEmpty(targetField.getText(), "Chinese (Simplified)");
         config.save();
@@ -99,7 +100,7 @@ public final class AutoLangConfigScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 20, 0xFFFFFF);
         context.drawTextWithShadow(textRenderer, "粘贴 API Key；按 K 可随时重新打开此设置。", x, 31, 0xFFFF55);
         context.drawTextWithShadow(textRenderer, "OpenAI API Key", x, 43, 0xA0A0A0);
-        context.drawTextWithShadow(textRenderer, "API 地址（默认无需修改）", x, 87, 0xA0A0A0);
+        context.drawTextWithShadow(textRenderer, "API 地址（安全锁定为 OpenAI 官方）", x, 87, 0xA0A0A0);
         context.drawTextWithShadow(textRenderer, "模型名称", x, 131, 0xA0A0A0);
         context.drawTextWithShadow(textRenderer, "翻译目标语言", x, 175, 0xA0A0A0);
     }
