@@ -59,8 +59,8 @@ public final class AutoLangClient implements ClientModInitializer {
                         return;
                     }
 
-                    String senderName =
-                            sender == null ? "Player" : sender.getName();
+                    String senderName = sender == null || sender.getName() == null
+                            ? "Player" : sender.getName();
                     if (sender != null && senderName.equalsIgnoreCase(
                             client.getSession().getUsername())) {
                         return;
