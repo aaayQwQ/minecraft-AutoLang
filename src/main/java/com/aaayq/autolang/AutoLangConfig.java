@@ -7,12 +7,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.PosixFilePermission;
-import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Stores AutoLang settings in Fabric's standard config directory. */
+/**
+ * Stores settings in the configuration directory selected by Fabric Loader.
+ * No operating-system-specific paths or APIs are used.
+ */
 public final class AutoLangConfig {
     private static final Path FILE =
             FabricLoader.getInstance().getConfigDir().resolve("autolang.json");
@@ -69,24 +70,25 @@ public final class AutoLangConfig {
         } catch (Exception error) {
             AutoLangClient.LOGGER.warning(
                     "Could not load AutoLang configuration: "
+                            + error.getClass().getSimpleName() + ": "
                             + error.getMessage());
         }
     }
 
     public synchronized boolean save() {
-        Map<String, Object> values = new LinkedHashMap<String, Object>();
-        values.put("translatePlayerMessages",
-                Boolean.valueOf(translatePlayerMessages));
-        values.put("translateServerMessages",
-                Boolean.valueOf(translateServerMessages));
-        values.put("apiKey", bounded(apiKey, 512));
-        values.put("apiUrl", bounded(apiUrl, 512));
-        values.put("model", bounded(model, 128));
-        values.put("targetLanguage", bounded(targetLanguage, 64));
-
         Path temporary = null;
         try {
-            Path directory = FILE.getParent();
+            Map<String, Object> values = new LinkedHashMap<String, Object>();
+            values.put("translatePlayerMessages",
+                    Boolean.valueOf(translatePlayerMessages));
+            values.put("translateServerMessages",
+                    Boolean.valueOf(translateServerMessages));
+            values.put("apiKey", bounded(apiKey, 512));
+            values.put("apiUrl", bounded(apiUrl, 512));
+            values.put("model", bounded(model, 128));
+            values.put("targetLanguage", bounded(targetLanguage, 64));
+
+            Path directory = FabricLoader.getInstance().getConfigDir();
             Files.createDirectories(directory);
 
             if (Files.isSymbolicLink(FILE)) {
@@ -99,17 +101,15 @@ public final class AutoLangConfig {
                 throw new IOException("配置内容超过 8 KB 限制");
             }
 
-            temporary = Files.createTempFile(
-                    directory, "autolang-", ".tmp");
+            temporary = Files.createTempFile(directory, "autolang-", ".tmp");
             Files.write(temporary, data);
-            restrictPermissions(temporary);
 
             try {
                 Files.move(temporary, FILE,
                         StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException atomicError) {
-                // Retry without ATOMIC_MOVE for Windows and unsupported filesystems.
+                // Use the portable NIO replacement operation if atomic move is unavailable.
                 try {
                     Files.move(temporary, FILE,
                             StandardCopyOption.REPLACE_EXISTING);
@@ -120,17 +120,14 @@ public final class AutoLangConfig {
             }
 
             temporary = null;
-            restrictPermissions(FILE);
             lastSaveError = "";
             return true;
-        } catch (IOException error) {
+        } catch (Exception error) {
             lastSaveError = error.getClass().getSimpleName() + ": "
                     + String.valueOf(error.getMessage());
             AutoLangClient.LOGGER.warning(
                     "Could not save AutoLang configuration to "
-                            + FILE.toAbsolutePath() + ": "
-                            + error.getClass().getSimpleName() + ": "
-                            + error.getMessage());
+                            + FILE.toAbsolutePath() + ": " + lastSaveError);
             return false;
         } finally {
             if (temporary != null) {
@@ -144,7 +141,7 @@ public final class AutoLangConfig {
     }
 
     public static Path getConfigFile() {
-        return FILE;
+        return FabricLoader.getInstance().getConfigDir().resolve("autolang.json");
     }
 
     public String getLastSaveError() {
@@ -173,19 +170,5 @@ public final class AutoLangConfig {
                     "设置字段超过长度限制：" + maximum);
         }
         return text;
-    }
-
-    private static void restrictPermissions(Path path) {
-        try {
-            Files.setPosixFilePermissions(path, EnumSet.of(
-                    PosixFilePermission.OWNER_READ,
-                    PosixFilePermission.OWNER_WRITE));
-        } catch (UnsupportedOperationException ignored) {
-            // Windows uses the existing user account's file permissions.
-        } catch (IOException error) {
-            AutoLangClient.LOGGER.warning(
-                    "Could not restrict config permissions: "
-                            + error.getMessage());
-        }
     }
 }
