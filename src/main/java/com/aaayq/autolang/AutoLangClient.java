@@ -1,6 +1,7 @@
 package com.aaayq.autolang;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
@@ -25,7 +26,6 @@ public final class AutoLangClient implements ClientModInitializer {
         CONFIG.load();
         translator = new Translator(CONFIG);
 
-        // GLFW_KEY_K is 75. This avoids importing LWJGL directly.
         openConfigKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.autolang.open_config",
                 InputUtil.Type.KEYSYM,
@@ -34,17 +34,14 @@ public final class AutoLangClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openConfigKey.wasPressed()) {
-                client.setScreen(
-                        new AutoLangConfigScreen(client.currentScreen));
+                client.setScreen(new AutoLangConfigScreen(client.currentScreen));
             }
         });
 
-        // Signed player chat is translated only when explicitly enabled.
         ClientReceiveMessageEvents.CHAT.register(
                 (message, signedMessage, sender, parameters, receivedAt) -> {
                     MinecraftClient client = MinecraftClient.getInstance();
-                    if (!CONFIG.translatePlayerMessages
-                            || client.player == null) {
+                    if (!CONFIG.translatePlayerMessages || client.player == null) {
                         return;
                     }
 
@@ -57,13 +54,19 @@ public final class AutoLangClient implements ClientModInitializer {
                     translator.translate(message.getString(), senderName);
                 });
 
-        // Server/system chat is a separate opt-in setting.
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             MinecraftClient client = MinecraftClient.getInstance();
             if (!CONFIG.translateServerMessages || client.player == null) {
                 return;
             }
             translator.translate(message.getString(), "Server");
+        });
+
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            Translator current = translator;
+            if (current != null) {
+                current.close();
+            }
         });
 
         LOGGER.info("AutoLang initialized. Config: "

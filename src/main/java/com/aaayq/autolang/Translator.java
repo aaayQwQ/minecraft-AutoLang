@@ -9,22 +9,22 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** Small, rate-limited HTTPS translation client using Java SE only. */
+/** Bounded, rate-limited HTTPS translation client using Java SE only. */
 final class Translator {
     private static final int MAX_INPUT_CHARS = 1000;
     private static final int MAX_OUTPUT_CHARS = 1200;
@@ -32,16 +32,19 @@ final class Translator {
     private static final int MAX_RESPONSE_CHARS = 24000;
     private static final int CACHE_SIZE = 128;
     private static final int QUEUE_SIZE = 16;
-    private static final int MAX_PENDING = QUEUE_SIZE + 1;
+    private static final int MAX_PENDING_REQUESTS = QUEUE_SIZE + 1;
+    private static final int MAX_PENDING_MESSAGES = 16;
     private static final int MAX_PENDING_SENDERS = 8;
     private static final int MAX_REQUESTS_PER_MINUTE = 8;
     private static final long MIN_REQUEST_INTERVAL_NANOS =
             TimeUnit.SECONDS.toNanos(3);
     private static final long REQUEST_WINDOW_NANOS =
             TimeUnit.MINUTES.toNanos(1);
+    private static final long ERROR_NOTICE_INTERVAL_MILLIS = 15000L;
 
     private final AutoLangConfig config;
     private final ThreadPoolExecutor worker;
+    private final Object stateLock = new Object();
     private final LinkedHashMap<String, String> cache =
             new LinkedHashMap<String, String>(CACHE_SIZE, 0.75f, true) {
                 @Override
@@ -50,13 +53,16 @@ final class Translator {
                     return size() > CACHE_SIZE;
                 }
             };
-    private final Map<String, Set<String>> pending =
-            new HashMap<String, Set<String>>();
+    private final Map<String, PendingRecipients> pending =
+            new HashMap<String, PendingRecipients>();
     private final Deque<Long> requestTimes = new ArrayDeque<Long>();
 
-    private volatile boolean missingKeyNotified;
-    private volatile long lastErrorNotice;
+    private boolean missingKeyNotified;
+    private boolean hasErrorNotice;
+    private long lastErrorNoticeMillis;
+    private boolean hasSentRequest;
     private long lastRequestNanos;
+    private volatile boolean closed;
 
     Translator(AutoLangConfig config) {
         this.config = config;
@@ -75,7 +81,17 @@ final class Translator {
     }
 
     void translate(String input, String sender) {
-        if (input == null) {
+        if (closed || input == null) {
+            return;
+        }
+
+        String message = input.trim();
+        String target = defaulted(config.targetLanguage, "Chinese (Simplified)");
+        if (message.length() < 2
+                || message.length() > MAX_INPUT_CHARS
+                || message.startsWith("/")
+                || !hasLetters(message)
+                || isAlreadyTargetLanguage(message, target)) {
             return;
         }
 
@@ -84,140 +100,160 @@ final class Translator {
             notifyMissingKey();
             return;
         }
-        missingKeyNotified = false;
+        clearMissingKeyNotice();
 
-        String message = input.trim();
-        if (message.length() < 2
-                || message.length() > MAX_INPUT_CHARS
-                || message.startsWith("/")
-                || !hasLetters(message)
-                || isAlreadyTargetLanguage(message)) {
-            return;
-        }
-
-        String endpoint = safe(config.apiUrl);
-        String model = safe(config.model);
-        String target = safe(config.targetLanguage);
-        if (endpoint.isEmpty()) {
-            endpoint = "https://api.openai.com/v1/chat/completions";
-        }
-        if (model.isEmpty()) {
-            model = "gpt-4o-mini";
-        }
-        if (target.isEmpty()) {
-            target = "Chinese (Simplified)";
-        }
+        String endpoint = defaulted(
+                config.apiUrl, "https://api.openai.com/v1/chat/completions");
+        String model = defaulted(config.model, "gpt-4o-mini");
 
         if (apiKey.length() > 512 || hasHeaderControl(apiKey)
-                || endpoint.length() > 512 || model.length() > 128
-                || target.length() > 64) {
+                || endpoint.length() > 512
+                || model.length() > 128 || target.length() > 64) {
             notifyError(new IOException("API 设置超出长度或格式限制"));
             return;
         }
 
-        final String requestEndpoint = endpoint;
-        final String requestModel = model;
-        final String requestTarget = target;
-        final String requestKey = requestEndpoint + '\n'
-                + requestModel + '\n' + requestTarget + '\n' + message;
-        final String displayName =
-                sender == null || sender.trim().isEmpty()
-                        ? "Player" : sender.trim();
+        String requestKey = makeRequestKey(
+                apiKey, endpoint, model, target, message);
+        String displayName = sender == null || sender.trim().isEmpty()
+                ? "Player" : sender.trim();
 
-        synchronized (cache) {
-            String cached = cache.get(requestKey);
-            if (cached != null) {
-                AutoLangClient.showTranslation(displayName, cached);
-                return;
+        String cachedTranslation;
+        boolean shouldSubmit = false;
+        String queueError = null;
+
+        synchronized (stateLock) {
+            cachedTranslation = cache.get(requestKey);
+            if (cachedTranslation == null) {
+                PendingRecipients recipients = pending.get(requestKey);
+                if (recipients != null) {
+                    if (!recipients.add(displayName)) {
+                        queueError = "同一消息的待翻译数量已达到限制";
+                    }
+                } else if (pending.size() >= MAX_PENDING_REQUESTS) {
+                    queueError = "翻译队列已满，本条消息未加入队列";
+                } else {
+                    recipients = new PendingRecipients();
+                    recipients.add(displayName);
+                    pending.put(requestKey, recipients);
+                    shouldSubmit = true;
+                }
             }
         }
 
-        synchronized (pending) {
-            Set<String> names = pending.get(requestKey);
-            if (names != null) {
-                if (names.size() < MAX_PENDING_SENDERS) {
-                    names.add(displayName);
-                }
-                return;
-            }
-
-            if (pending.size() >= MAX_PENDING) {
-                notifyError(new IOException("翻译请求达到安全限额；请稍后再发送消息"));
-                return;
-            }
-
-            names = new LinkedHashSet<String>();
-            names.add(displayName);
-            pending.put(requestKey, names);
+        if (cachedTranslation != null) {
+            AutoLangClient.showTranslation(displayName, cachedTranslation);
+            return;
+        }
+        if (queueError != null) {
+            notifyError(new IOException(queueError));
+            return;
+        }
+        if (!shouldSubmit) {
+            return;
         }
 
         try {
-            worker.execute(() -> {
-                try {
-                    awaitRequestSlot();
-                    String result = request(
-                            requestEndpoint, apiKey, requestModel,
-                            requestTarget, message);
-                    String clean = result == null ? "" : result.trim();
-                    if (clean.isEmpty()) {
-                        throw new IOException("API 返回了空翻译");
-                    }
-                    if (clean.length() > MAX_OUTPUT_CHARS) {
-                        clean = clean.substring(0, MAX_OUTPUT_CHARS);
-                    }
-
-                    synchronized (cache) {
-                        cache.put(requestKey, clean);
-                    }
-
-                    Set<String> names;
-                    synchronized (pending) {
-                        names = pending.remove(requestKey);
-                    }
-                    if (names != null) {
-                        for (String name : names) {
-                            AutoLangClient.showTranslation(name, clean);
-                        }
-                    }
-                } catch (Exception error) {
-                    synchronized (pending) {
-                        pending.remove(requestKey);
-                    }
-                    notifyError(error);
-                }
-            });
+            worker.execute(() -> runTranslation(
+                    requestKey,
+                    endpoint,
+                    apiKey,
+                    model,
+                    target,
+                    message));
         } catch (RejectedExecutionException full) {
-            synchronized (pending) {
+            synchronized (stateLock) {
                 pending.remove(requestKey);
+            }
+            if (!closed) {
+                notifyError(new IOException(
+                        "翻译队列已满，本条消息未加入队列", full));
+            }
+        }
+    }
+
+    private void runTranslation(
+            String requestKey,
+            String endpoint,
+            String apiKey,
+            String model,
+            String target,
+            String message) {
+        try {
+            awaitRequestSlot();
+            if (closed) {
+                return;
+            }
+
+            String result = request(
+                    endpoint, apiKey, model, target, message);
+            String translated = result == null ? "" : result.trim();
+            if (translated.isEmpty()) {
+                throw new IOException("API 返回了空翻译");
+            }
+            if (translated.length() > MAX_OUTPUT_CHARS) {
+                int end = MAX_OUTPUT_CHARS;
+                if (Character.isHighSurrogate(translated.charAt(end - 1))
+                        && end < translated.length()
+                        && Character.isLowSurrogate(translated.charAt(end))) {
+                    end--;
+                }
+                translated = translated.substring(0, end);
+            }
+
+            List<String> recipients;
+            synchronized (stateLock) {
+                PendingRecipients pendingRecipients = pending.remove(requestKey);
+                if (closed) {
+                    return;
+                }
+                cache.put(requestKey, translated);
+                recipients = pendingRecipients == null
+                        ? new ArrayList<String>()
+                        : pendingRecipients.toList();
+            }
+
+            for (String recipient : recipients) {
+                AutoLangClient.showTranslation(recipient, translated);
+            }
+        } catch (Exception error) {
+            synchronized (stateLock) {
+                pending.remove(requestKey);
+            }
+            if (!closed) {
+                notifyError(error);
             }
         }
     }
 
     /**
-     * Pace requests on the worker thread instead of dropping normal chat bursts.
-     * The queue remains bounded, and the same global limits still apply.
+     * Pace requests on the worker thread. A single worker owns this limiter,
+     * so timestamps need no additional locking.
      */
     private void awaitRequestSlot() throws IOException {
         while (true) {
-            long waitNanos;
-            long now = System.nanoTime();
+            if (closed) {
+                throw new IOException("翻译客户端已关闭");
+            }
 
+            long now = System.nanoTime();
             while (!requestTimes.isEmpty()
                     && now - requestTimes.peekFirst() >= REQUEST_WINDOW_NANOS) {
                 requestTimes.removeFirst();
             }
 
-            long intervalWait = lastRequestNanos == 0L
-                    ? 0L
-                    : MIN_REQUEST_INTERVAL_NANOS - (now - lastRequestNanos);
+            long intervalWait = hasSentRequest
+                    ? MIN_REQUEST_INTERVAL_NANOS - (now - lastRequestNanos)
+                    : 0L;
             long windowWait = requestTimes.size() >= MAX_REQUESTS_PER_MINUTE
                     ? REQUEST_WINDOW_NANOS - (now - requestTimes.peekFirst())
                     : 0L;
+            long waitNanos = Math.max(intervalWait, windowWait);
 
-            waitNanos = Math.max(intervalWait, windowWait);
             if (waitNanos <= 0L) {
                 requestTimes.addLast(now);
                 lastRequestNanos = now;
+                hasSentRequest = true;
                 return;
             }
 
@@ -230,8 +266,16 @@ final class Translator {
         }
     }
 
-    private void notifyMissingKey() {
-        if (!missingKeyNotified) {
+    void close() {
+        closed = true;
+        worker.shutdownNow();
+        synchronized (stateLock) {
+            pending.clear();
+        }
+    }
+
+    private synchronized void notifyMissingKey() {
+        if (!missingKeyNotified && !closed) {
             missingKeyNotified = true;
             AutoLangClient.showStatus(
                     "尚未设置 API Key。按 K 打开设置。",
@@ -239,12 +283,18 @@ final class Translator {
         }
     }
 
-    private void notifyError(Exception error) {
+    private synchronized void clearMissingKeyNotice() {
+        missingKeyNotified = false;
+    }
+
+    private synchronized void notifyError(Exception error) {
         long now = System.currentTimeMillis();
-        if (now - lastErrorNotice < 15000L) {
+        if (hasErrorNotice
+                && now - lastErrorNoticeMillis < ERROR_NOTICE_INTERVAL_MILLIS) {
             return;
         }
-        lastErrorNotice = now;
+        hasErrorNotice = true;
+        lastErrorNoticeMillis = now;
 
         String message = error.getMessage();
         if (message == null || message.trim().isEmpty()) {
@@ -258,8 +308,47 @@ final class Translator {
                 "翻译失败：" + message, Formatting.RED);
     }
 
+    private static String makeRequestKey(
+            String apiKey,
+            String endpoint,
+            String model,
+            String target,
+            String message) {
+        StringBuilder key = new StringBuilder();
+        key.append(fingerprint(apiKey));
+        appendKeyPart(key, endpoint);
+        appendKeyPart(key, model);
+        appendKeyPart(key, target);
+        appendKeyPart(key, message);
+        return key.toString();
+    }
+
+    private static void appendKeyPart(StringBuilder key, String value) {
+        key.append(value.length()).append(':').append(value);
+    }
+
+    private static String fingerprint(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder result = new StringBuilder(digest.length * 2);
+            for (byte item : digest) {
+                result.append(Character.forDigit((item >>> 4) & 0x0f, 16));
+                result.append(Character.forDigit(item & 0x0f, 16));
+            }
+            return result.toString();
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
+    }
+
     private static String safe(String value) {
         return value == null ? "" : value.trim();
+    }
+
+    private static String defaulted(String value, String fallback) {
+        String text = safe(value);
+        return text.isEmpty() ? fallback : text;
     }
 
     private static boolean hasHeaderControl(String value) {
@@ -281,11 +370,11 @@ final class Translator {
         return false;
     }
 
-    private boolean isAlreadyTargetLanguage(String value) {
-        String target = safe(config.targetLanguage).toLowerCase(Locale.ROOT);
-        if (!target.contains("chinese")
-                && !target.contains("中文")
-                && !target.startsWith("zh")) {
+    private static boolean isAlreadyTargetLanguage(String value, String target) {
+        String language = target.toLowerCase(Locale.ROOT);
+        if (!language.contains("chinese")
+                && !language.contains("中文")
+                && !language.startsWith("zh")) {
             return false;
         }
 
@@ -304,8 +393,11 @@ final class Translator {
     }
 
     private static String request(
-            String endpoint, String apiKey, String model,
-            String target, String message) throws Exception {
+            String endpoint,
+            String apiKey,
+            String model,
+            String target,
+            String message) throws Exception {
         URL url = new URL(endpoint);
         int port = url.getPort();
         if (!"https".equalsIgnoreCase(url.getProtocol())
@@ -369,6 +461,9 @@ final class Translator {
 
             if (status < 200 || status >= 300) {
                 String detail = response.replaceAll("\\s+", " ").trim();
+                if (!apiKey.isEmpty()) {
+                    detail = detail.replace(apiKey, "[redacted]");
+                }
                 if (detail.length() > 120) {
                     detail = detail.substring(0, 120);
                 }
@@ -431,6 +526,35 @@ final class Translator {
                 text.append(buffer, 0, count);
             }
             return text.toString();
+        }
+    }
+
+    /** Preserves repeated identical messages while sharing one API request. */
+    private static final class PendingRecipients {
+        private final LinkedHashMap<String, Integer> counts =
+                new LinkedHashMap<String, Integer>();
+        private int total;
+
+        boolean add(String sender) {
+            Integer current = counts.get(sender);
+            if (total >= MAX_PENDING_MESSAGES
+                    || (current == null && counts.size() >= MAX_PENDING_SENDERS)) {
+                return false;
+            }
+            counts.put(sender, Integer.valueOf(
+                    current == null ? 1 : current.intValue() + 1));
+            total++;
+            return true;
+        }
+
+        List<String> toList() {
+            List<String> result = new ArrayList<String>(total);
+            for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+                for (int i = 0; i < entry.getValue().intValue(); i++) {
+                    result.add(entry.getKey());
+                }
+            }
+            return result;
         }
     }
 }

@@ -2,7 +2,7 @@ plugins {
     id 'fabric-loom' version '1.6.12'
 }
 
-version = '1.0.3'
+version = '1.0.4'
 group = 'com.aaayq.autolang'
 archivesBaseName = 'AutoLang'
 
@@ -37,6 +37,13 @@ tasks.register('miniJsonSelfTest', JavaExec) {
     mainClass = 'com.aaayq.autolang.MiniJsonSelfTest'
 }
 
+tasks.register('configStorageSelfTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.aaayq.autolang.ConfigStorageSelfTest'
+}
+
 tasks.named('check') {
     dependsOn tasks.named('miniJsonSelfTest')
+    dependsOn tasks.named('configStorageSelfTest')
 }

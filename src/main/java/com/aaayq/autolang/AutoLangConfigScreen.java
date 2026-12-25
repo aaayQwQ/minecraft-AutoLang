@@ -5,6 +5,7 @@ import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 
 /** In-game settings screen opened with the K key. */
 public final class AutoLangConfigScreen extends Screen {
@@ -30,28 +31,25 @@ public final class AutoLangConfigScreen extends Screen {
 
         playerMessages = config.translatePlayerMessages;
         serverMessages = config.translateServerMessages;
+        saveError = "";
 
         apiKeyField = addDrawableChild(new TextFieldWidget(
-                textRenderer, x, y, 280, 20,
-                Text.literal("API Key")));
+                textRenderer, x, y, 280, 20, Text.literal("API Key")));
         apiKeyField.setMaxLength(512);
         apiKeyField.setText(config.apiKey);
 
         apiUrlField = addDrawableChild(new TextFieldWidget(
-                textRenderer, x, y + 38, 280, 20,
-                Text.literal("API 地址")));
+                textRenderer, x, y + 38, 280, 20, Text.literal("API 地址")));
         apiUrlField.setMaxLength(512);
         apiUrlField.setText(config.apiUrl);
 
         modelField = addDrawableChild(new TextFieldWidget(
-                textRenderer, x, y + 76, 280, 20,
-                Text.literal("模型名称")));
+                textRenderer, x, y + 76, 280, 20, Text.literal("模型名称")));
         modelField.setMaxLength(128);
         modelField.setText(config.model);
 
         targetField = addDrawableChild(new TextFieldWidget(
-                textRenderer, x, y + 114, 280, 20,
-                Text.literal("目标语言")));
+                textRenderer, x, y + 114, 280, 20, Text.literal("目标语言")));
         targetField.setMaxLength(64);
         targetField.setText(config.targetLanguage);
 
@@ -94,14 +92,15 @@ public final class AutoLangConfigScreen extends Screen {
 
     private boolean save() {
         AutoLangConfig config = AutoLangClient.CONFIG;
-        config.translatePlayerMessages = playerMessages;
-        config.translateServerMessages = serverMessages;
-        config.apiKey = apiKeyField.getText().trim();
-        config.apiUrl = apiUrlField.getText().trim();
-        config.model = nonEmpty(modelField.getText(), "gpt-4o-mini");
-        config.targetLanguage = nonEmpty(
-                targetField.getText(), "Chinese (Simplified)");
-        if (!config.save()) {
+        boolean saved = config.saveSettings(
+                playerMessages,
+                serverMessages,
+                apiKeyField.getText(),
+                apiUrlField.getText(),
+                nonEmpty(modelField.getText(), "gpt-4o-mini"),
+                nonEmpty(targetField.getText(), "Chinese (Simplified)"));
+
+        if (!saved) {
             saveError = "保存失败：" + config.getLastSaveError()
                     + "；位置：" + AutoLangConfig.getConfigFile().toAbsolutePath();
             return false;
@@ -111,7 +110,7 @@ public final class AutoLangConfigScreen extends Screen {
         AutoLangClient.showStatus(
                 "设置已保存。玩家消息：" + (playerMessages ? "开启" : "关闭")
                         + "；服务器消息：" + (serverMessages ? "开启" : "关闭"),
-                net.minecraft.util.Formatting.GREEN);
+                Formatting.GREEN);
         return true;
     }
 
