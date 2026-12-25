@@ -79,12 +79,33 @@ public final class TranslatorSelfTest {
         }
         require(badResponseRejected, "invalid success response is rejected");
 
-        require("Alex： Hello".equals(
+        require("Alex：Hello".equals(
                 AutoLangHud.formatTranslation("Alex", "Hello")),
-                "player translation uses player label");
+                "player translation has only the player name label and no extra prefix");
         require("服务器：Hello".equals(
                 AutoLangHud.formatTranslation(AutoLangHud.SERVER_SOURCE, "Hello")),
                 "server translation uses server label");
+
+        ChatMessageClassifier.Match angleChat = ChatMessageClassifier.classify(
+                "<Alex> hello there", java.util.Arrays.asList("Alex", "Steve"));
+        require(angleChat != null && "Alex".equals(angleChat.sender)
+                        && "hello there".equals(angleChat.message),
+                "unsigned vanilla-style player chat is identified");
+        ChatMessageClassifier.Match colonChat = ChatMessageClassifier.classify(
+                "Alex: hello there", java.util.Arrays.asList("Alex", "Steve"));
+        require(colonChat != null && "Alex".equals(colonChat.sender)
+                        && "hello there".equals(colonChat.message),
+                "plugin-style player chat is identified");
+        ChatMessageClassifier.Match fullWidthChat = ChatMessageClassifier.classify(
+                "Alex：你好", java.util.Collections.singletonList("Alex"));
+        require(fullWidthChat != null && "你好".equals(fullWidthChat.message),
+                "full-width colon player chat is identified");
+        require(ChatMessageClassifier.classify(
+                "Server: Restart soon", java.util.Collections.singletonList("Alex")) == null,
+                "unrecognized system message remains a server message");
+        require(ChatMessageClassifier.classify(
+                "Alex: ", java.util.Collections.singletonList("Alex")) == null,
+                "empty player message is ignored");
 
         System.out.println("TranslatorSelfTest: PASS");
     }

@@ -37,7 +37,8 @@ final class Translator {
     private static final int MAX_ERROR_DETAIL_CHARS = 280;
     private static final int CACHE_SIZE = 128;
     private static final int QUEUE_SIZE = 16;
-    private static final int MAX_PENDING_REQUESTS = QUEUE_SIZE + 1;
+    private static final int WORKER_THREADS = 3;
+    private static final int MAX_PENDING_REQUESTS = QUEUE_SIZE + WORKER_THREADS;
     private static final int MAX_PENDING_MESSAGES = 16;
     private static final int MAX_PENDING_SENDERS = 8;
     private static final int MAX_REQUESTS_PER_MINUTE = 8;
@@ -61,20 +62,20 @@ final class Translator {
     private final Map<String, PendingRecipients> pending =
             new HashMap<String, PendingRecipients>();
     private final Deque<Long> requestTimes = new ArrayDeque<Long>();
+    private final Object rateLimitLock = new Object();
 
     private boolean missingKeyNotified;
     private boolean hasErrorNotice;
     private long lastErrorNoticeMillis;
-    private boolean hasSentRequest;
-    private long lastRequestNanos;
+    private long nextRequestNanos;
     private volatile boolean closed;
     private final AtomicBoolean testRunning = new AtomicBoolean();
 
     Translator(AutoLangConfig config) {
         this.config = config;
         worker = new ThreadPoolExecutor(
-                1,
-                1,
+                WORKER_THREADS,
+                WORKER_THREADS,
                 0L,
                 TimeUnit.MILLISECONDS,
                 new ArrayBlockingQueue<Runnable>(QUEUE_SIZE),
@@ -234,43 +235,44 @@ final class Translator {
     }
 
     /**
-     * Pace requests on the worker thread. A single worker owns this limiter,
-     * so timestamps need no additional locking.
+     * Reserve a request slot under a shared lock, then wait outside the lock.
+     * Slow HTTP calls can overlap without exceeding the global request limits.
      */
     private void awaitRequestSlot() throws IOException {
-        while (true) {
-            if (closed) {
-                throw new IOException("翻译客户端已关闭");
-            }
+        if (closed) throw new IOException("翻译客户端已关闭");
 
+        final long scheduledNanos;
+        synchronized (rateLimitLock) {
             long now = System.nanoTime();
             while (!requestTimes.isEmpty()
                     && now - requestTimes.peekFirst() >= REQUEST_WINDOW_NANOS) {
                 requestTimes.removeFirst();
             }
 
-            long intervalWait = hasSentRequest
-                    ? MIN_REQUEST_INTERVAL_NANOS - (now - lastRequestNanos)
-                    : 0L;
-            long windowWait = requestTimes.size() >= MAX_REQUESTS_PER_MINUTE
-                    ? REQUEST_WINDOW_NANOS - (now - requestTimes.peekFirst())
-                    : 0L;
-            long waitNanos = Math.max(intervalWait, windowWait);
-
-            if (waitNanos <= 0L) {
-                requestTimes.addLast(now);
-                lastRequestNanos = now;
-                hasSentRequest = true;
-                return;
+            long scheduled = Math.max(now, nextRequestNanos);
+            if (requestTimes.size() >= MAX_REQUESTS_PER_MINUTE) {
+                scheduled = Math.max(
+                        scheduled,
+                        requestTimes.peekFirst() + REQUEST_WINDOW_NANOS);
             }
 
+            requestTimes.addLast(scheduled);
+            nextRequestNanos = scheduled + MIN_REQUEST_INTERVAL_NANOS;
+            scheduledNanos = scheduled;
+        }
+
+        while (!closed) {
+            long remaining = scheduledNanos - System.nanoTime();
+            if (remaining <= 0L) return;
             try {
-                TimeUnit.NANOSECONDS.sleep(waitNanos);
+                TimeUnit.NANOSECONDS.sleep(
+                        Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(250)));
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 throw new IOException("翻译请求已中断", interrupted);
             }
         }
+        throw new IOException("翻译客户端已关闭");
     }
 
     void close() {
