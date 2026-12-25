@@ -103,9 +103,9 @@ final class Translator {
         clearMissingKeyNotice();
 
         String endpoint = safe(config.apiUrl);
-        String model = defaulted(config.model, "gpt-4o-mini");
+        String model = safe(config.model);\n        String protocol = defaulted(config.protocol, "openai").toLowerCase(Locale.ROOT);
 
-        if (endpoint.isEmpty()) {
+        if (!"openai".equals(protocol) && !"anthropic".equals(protocol)) {\n            notifyError(new IOException("不支持的协议：" + protocol));\n            return;\n        }\n        if (model.isEmpty()) {\n            notifyError(new IOException("尚未填写模型名称。请在 autolang.json 中填写 model。"));\n            return;\n        }\n        if (endpoint.isEmpty()) {
             notifyError(new IOException("尚未填写 API 地址。按 K 打开设置。"));
             return;
         }
@@ -428,29 +428,39 @@ final class Translator {
         connection.setDoOutput(true);
         connection.setUseCaches(false);
         connection.setRequestProperty("Cache-Control", "no-store");
-        connection.setRequestProperty("Authorization", "Bearer " + apiKey);
+        if ("anthropic".equals(protocol)) {\n            connection.setRequestProperty("x-api-key", apiKey);\n            connection.setRequestProperty("anthropic-version", "2023-06-01");\n        } else {\n            connection.setRequestProperty("Authorization", "Bearer " + apiKey);\n        }
         connection.setRequestProperty(
                 "Content-Type", "application/json; charset=utf-8");
         connection.setRequestProperty("Accept", "application/json");
 
         Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("model", model);
-        body.put("temperature", Integer.valueOf(0));
         body.put("max_tokens", Integer.valueOf(MAX_OUTPUT_TOKENS));
-        body.put("stream", Boolean.FALSE);
-
-        List<Object> messages = new ArrayList<Object>(2);
-        Map<String, Object> system = new LinkedHashMap<String, Object>();
-        system.put("role", "system");
-        system.put("content", "Translate into " + target
-                + ". Output only the translation. Preserve names, URLs and game terms.");
-        messages.add(system);
-
-        Map<String, Object> user = new LinkedHashMap<String, Object>();
-        user.put("role", "user");
-        user.put("content", message);
-        messages.add(user);
-        body.put("messages", messages);
+        String systemPrompt = "Translate into " + target
+                + ". Output only the translation. Preserve names, URLs and game terms.";
+        if ("anthropic".equals(protocol)) {
+            body.put("temperature", Integer.valueOf(0));
+            body.put("system", systemPrompt);
+            List<Object> messages = new ArrayList<Object>(1);
+            Map<String, Object> user = new LinkedHashMap<String, Object>();
+            user.put("role", "user");
+            user.put("content", message);
+            messages.add(user);
+            body.put("messages", messages);
+        } else {
+            body.put("temperature", Integer.valueOf(0));
+            body.put("stream", Boolean.FALSE);
+            List<Object> messages = new ArrayList<Object>(2);
+            Map<String, Object> system = new LinkedHashMap<String, Object>();
+            system.put("role", "system");
+            system.put("content", systemPrompt);
+            messages.add(system);
+            Map<String, Object> user = new LinkedHashMap<String, Object>();
+            user.put("role", "user");
+            user.put("content", message);
+            messages.add(user);
+            body.put("messages", messages);
+        }
 
         byte[] bytes = MiniJson.stringify(body)
                 .getBytes(StandardCharsets.UTF_8);
@@ -479,23 +489,31 @@ final class Translator {
                         + (detail.isEmpty() ? "" : "：" + detail));
             }
 
-            Map<String, Object> root =
-                    MiniJson.object(MiniJson.parse(response));
-            Object choicesValue = root.get("choices");
-            if (!(choicesValue instanceof List)
-                    || ((List<?>) choicesValue).isEmpty()) {
-                throw new IOException("API 响应中没有 choices");
+            Map<String, Object> root = MiniJson.object(MiniJson.parse(response));
+            String content;
+            if ("anthropic".equals(protocol)) {
+                Object blocksValue = root.get("content");
+                if (!(blocksValue instanceof List) || ((List<?>) blocksValue).isEmpty()) {
+                    throw new IOException("Anthropic 响应中没有 content");
+                }
+                StringBuilder combined = new StringBuilder();
+                for (Object item : (List<?>) blocksValue) {
+                    Map<String, Object> block = MiniJson.object(item);
+                    if ("text".equals(MiniJson.string(block.get("type"), ""))) {
+                        combined.append(MiniJson.string(block.get("text"), ""));
+                    }
+                }
+                content = combined.toString();
+            } else {
+                Object choicesValue = root.get("choices");
+                if (!(choicesValue instanceof List) || ((List<?>) choicesValue).isEmpty()) {
+                    throw new IOException("API 响应中没有 choices");
+                }
+                Map<String, Object> choice = MiniJson.object(((List<?>) choicesValue).get(0));
+                Map<String, Object> resultMessage = MiniJson.object(choice.get("message"));
+                content = MiniJson.string(resultMessage.get("content"), "");
             }
-
-            Map<String, Object> choice = MiniJson.object(
-                    ((List<?>) choicesValue).get(0));
-            Map<String, Object> resultMessage =
-                    MiniJson.object(choice.get("message"));
-            String content = MiniJson.string(
-                    resultMessage.get("content"), "");
-            if (content.isEmpty()) {
-                throw new IOException("API 响应中没有翻译内容");
-            }
+            if (content.isEmpty()) throw new IOException("API 响应中没有翻译内容");
             return content;
         } finally {
             connection.disconnect();

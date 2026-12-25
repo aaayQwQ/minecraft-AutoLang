@@ -32,6 +32,18 @@ public final class AutoLangClient implements ClientModInitializer {
                 75,
                 "category.autolang"));
 
+        ClientTickEvents.END_CLIENT_TICK.register(new ClientTickEvents.EndTick() {
+            private int configCheckTicks;
+
+            @Override
+            public void onEndTick(MinecraftClient client) {
+                if (++configCheckTicks >= 20) {
+                    configCheckTicks = 0;
+                    CONFIG.reloadIfChanged();
+                }
+            }
+        });
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openConfigKey.wasPressed()) {
                 // Reload the last successfully saved values whenever settings open.
