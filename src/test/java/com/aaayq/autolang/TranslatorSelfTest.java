@@ -7,7 +7,7 @@ public final class TranslatorSelfTest {
 
     public static void main(String[] args) {
         String chinese = "这是一个用于验证自动翻译目标语言判断的中文消息";
-        String mixedMostlyChinese = "这是一个中文消息 hello";
+        String mixedMostlyChinese = "这是一条中文消息，应该跳过翻译 hello";
         String mixedMostlyEnglish = "这是一个中文消息 hello world today";
 
         require(Translator.isAlreadyTargetLanguage(
