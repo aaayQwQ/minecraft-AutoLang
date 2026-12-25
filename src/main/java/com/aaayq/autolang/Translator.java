@@ -26,10 +26,10 @@ import java.util.concurrent.TimeUnit;
 
 /** Small, rate-limited HTTPS translation client using Java SE only. */
 final class Translator {
-    private static final int MAX_INPUT_CHARS = 350;
+    private static final int MAX_INPUT_CHARS = 1000;
     private static final int MAX_OUTPUT_CHARS = 1200;
-    private static final int MAX_OUTPUT_TOKENS = 100;
-    private static final int MAX_RESPONSE_CHARS = 16000;
+    private static final int MAX_OUTPUT_TOKENS = 384;
+    private static final int MAX_RESPONSE_CHARS = 24000;
     private static final int CACHE_SIZE = 128;
     private static final int QUEUE_SIZE = 3;
     private static final int MAX_PENDING = QUEUE_SIZE + 1;
@@ -142,6 +142,7 @@ final class Translator {
             }
 
             if (pending.size() >= MAX_PENDING || !tryReserveRequest()) {
+                notifyError(new IOException("翻译请求达到安全限额；请稍后再发送消息"));
                 return;
             }
 
@@ -281,7 +282,7 @@ final class Translator {
                 han++;
             }
         }
-        return han >= 4 && han * 3 >= letters * 2;
+        return han >= 8 && han >= letters * 2;
     }
 
     private static String request(
@@ -292,7 +293,6 @@ final class Translator {
         if (!"https".equalsIgnoreCase(url.getProtocol())
                 || url.getHost().isEmpty()
                 || url.getUserInfo() != null
-                || url.getQuery() != null
                 || url.getRef() != null
                 || port == 0
                 || port > 65535) {
@@ -350,7 +350,12 @@ final class Translator {
             String response = readBody(stream);
 
             if (status < 200 || status >= 300) {
-                throw new IOException(httpError(status));
+                String detail = response.replaceAll("\\s+", " ").trim();
+                if (detail.length() > 120) {
+                    detail = detail.substring(0, 120);
+                }
+                throw new IOException(httpError(status)
+                        + (detail.isEmpty() ? "" : "：" + detail));
             }
 
             Map<String, Object> root =
