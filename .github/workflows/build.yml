@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           mkdir -p source
           curl --fail --location --silent --show-error \
-            https://codeload.github.com/aaayQwQ/minecraft-AutoLang/tar.gz/refs/heads/main \
+            https://codeload.github.com/aaayQwQ/minecraft-AutoLang/tar.gz/${{ github.sha }} \
             | tar -xz --strip-components=1 -C source
 
       - name: Set up Java
@@ -63,6 +63,7 @@ jobs:
             exit 1
           fi
 
+          jdeps --ignore-missing-deps -summary "$JAR" | tee build/JAR-MODULES.txt
           sha256sum "$JAR" | tee build/AutoLang-1.0.0.jar.sha256
 
       - name: Upload verified mod
@@ -73,4 +74,5 @@ jobs:
             source/build/libs/AutoLang-1.0.0.jar
             source/build/AutoLang-1.0.0.jar.sha256
             source/build/JAR-CONTENTS.txt
+            source/build/JAR-MODULES.txt
           if-no-files-found: error
