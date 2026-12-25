@@ -52,6 +52,23 @@ public final class TranslatorSelfTest {
                         && !anthropic.containsKey("stream"),
                 "Anthropic request uses Messages API shape");
 
+        require("你好".equals(Translator.parseResponseContent(
+                "openai", "{\"choices\":[{\"message\":{\"content\":\"你好\"}}]}")),
+                "OpenAI string content parses");
+        require("你好".equals(Translator.parseResponseContent(
+                "openai", "{\"choices\":[{\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"你好\"}]}}]}")),
+                "OpenAI text blocks parse");
+        require("こんにちは".equals(Translator.parseResponseContent(
+                "anthropic", "{\"content\":[{\"type\":\"text\",\"text\":\"こんにちは\"}]}")),
+                "Anthropic text blocks parse");
+        boolean badResponseRejected = false;
+        try {
+            Translator.parseResponseContent("openai", "{\"choices\":[]}");
+        } catch (java.io.IOException expected) {
+            badResponseRejected = true;
+        }
+        require(badResponseRejected, "invalid success response is rejected");
+
         System.out.println("TranslatorSelfTest: PASS");
     }
 

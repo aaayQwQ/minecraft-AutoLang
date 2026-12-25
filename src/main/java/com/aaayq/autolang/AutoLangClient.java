@@ -11,6 +11,7 @@ import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 /** Fabric client entry point for AutoLang. */
@@ -46,7 +47,6 @@ public final class AutoLangClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openConfigKey.wasPressed()) {
-                // Reload the last successfully saved values whenever settings open.
                 CONFIG.load();
                 client.setScreen(new AutoLangConfigScreen(client.currentScreen));
             }
@@ -55,9 +55,8 @@ public final class AutoLangClient implements ClientModInitializer {
         ClientReceiveMessageEvents.CHAT.register(
                 (message, signedMessage, sender, parameters, receivedAt) -> {
                     MinecraftClient client = MinecraftClient.getInstance();
-                    if (!CONFIG.translatePlayerMessages || client.player == null) {
-                        return;
-                    }
+                    AutoLangConfig.Settings settings = CONFIG.snapshot();
+                    if (!settings.translatePlayerMessages || client.player == null) return;
 
                     String senderName = sender == null || sender.getName() == null
                             ? "Player" : sender.getName();
@@ -70,9 +69,8 @@ public final class AutoLangClient implements ClientModInitializer {
 
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             MinecraftClient client = MinecraftClient.getInstance();
-            if (!CONFIG.translateServerMessages || client.player == null) {
-                return;
-            }
+            AutoLangConfig.Settings settings = CONFIG.snapshot();
+            if (!settings.translateServerMessages || client.player == null) return;
             translator.translate(message.getString(), "Server");
         });
 
@@ -80,12 +78,21 @@ public final class AutoLangClient implements ClientModInitializer {
             Translator current = translator;
             if (current != null) {
                 current.close();
+                translator = null;
             }
         });
 
         LOGGER.info("AutoLang initialized. Config: "
-                + AutoLangConfig.getConfigFile().toAbsolutePath()
-                + ". Press K to open settings.");
+                + CONFIG.getConfigPath() + ". Press K to open settings.");
+    }
+
+    static void testApi(Consumer<String> completion) {
+        Translator current = translator;
+        if (current == null) {
+            completion.accept("翻译客户端尚未初始化。");
+            return;
+        }
+        current.testConnection(completion);
     }
 
     static void showTranslation(String sender, String translated) {
@@ -105,8 +112,7 @@ public final class AutoLangClient implements ClientModInitializer {
         client.execute(() -> {
             if (client.inGameHud != null && client.player != null) {
                 client.inGameHud.getChatHud().addMessage(
-                        Text.literal("[AutoLang] " + message)
-                                .formatted(color));
+                        Text.literal("[AutoLang] " + message).formatted(color));
             }
         });
     }

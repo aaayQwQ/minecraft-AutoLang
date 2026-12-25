@@ -25,12 +25,14 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /** Bounded, rate-limited HTTPS translation client using Java SE only. */
 final class Translator {
     private static final int MAX_INPUT_CHARS = 1000;
     private static final int MAX_OUTPUT_CHARS = 1200;
-    private static final int MAX_OUTPUT_TOKENS = 384;
+    private static final int MAX_OUTPUT_TOKENS = 768;
     private static final int MAX_RESPONSE_CHARS = 24000;
     private static final int MAX_ERROR_DETAIL_CHARS = 280;
     private static final int CACHE_SIZE = 128;
@@ -66,6 +68,7 @@ final class Translator {
     private boolean hasSentRequest;
     private long lastRequestNanos;
     private volatile boolean closed;
+    private final AtomicBoolean testRunning = new AtomicBoolean();
 
     Translator(AutoLangConfig config) {
         this.config = config;
@@ -89,7 +92,8 @@ final class Translator {
         }
 
         String message = input.trim();
-        String target = defaulted(config.targetLanguage, "Chinese (Simplified)");
+        AutoLangConfig.Settings settings = config.snapshot();
+        String target = defaulted(settings.targetLanguage, "Chinese (Simplified)");
         if (message.length() < 2
                 || message.length() > MAX_INPUT_CHARS
                 || message.startsWith("/")
@@ -98,34 +102,19 @@ final class Translator {
             return;
         }
 
-        String apiKey = safe(config.apiKey);
+        String apiKey = safe(settings.apiKey);
         if (apiKey.isEmpty()) {
             notifyMissingKey();
             return;
         }
         clearMissingKeyNotice();
 
-        String endpoint = safe(config.apiUrl);
-        String model = safe(config.model);
-        String protocol = defaulted(config.protocol, "openai").toLowerCase(Locale.ROOT);
-
-        if (!"openai".equals(protocol) && !"anthropic".equals(protocol)) {
-            notifyError(new IOException("不支持的协议：" + protocol));
-            return;
-        }
-        if (model.isEmpty()) {
-            notifyError(new IOException("尚未填写模型名称。请在 autolang.json 中填写 model。"));
-            return;
-        }
-        if (endpoint.isEmpty()) {
-            notifyError(new IOException("尚未填写 API 地址。按 K 打开设置。"));
-            return;
-        }
-
-        if (apiKey.length() > 512 || hasHeaderControl(apiKey)
-                || endpoint.length() > 512
-                || model.length() > 128 || target.length() > 64) {
-            notifyError(new IOException("API 设置超出长度或格式限制"));
+        String endpoint = safe(settings.apiUrl);
+        String model = safe(settings.model);
+        String protocol = defaulted(settings.protocol, "openai").toLowerCase(Locale.ROOT);
+        String invalidSettings = validateSettings(apiKey, endpoint, model, protocol, target);
+        if (invalidSettings != null) {
+            notifyError(new IOException(invalidSettings));
             return;
         }
 
@@ -493,37 +482,119 @@ final class Translator {
                 throw new IOException(failure.toString());
             }
 
-            Map<String, Object> root = MiniJson.object(MiniJson.parse(response));
-            String content;
-            if ("anthropic".equals(protocol)) {
-                Object blocksValue = root.get("content");
-                if (!(blocksValue instanceof List) || ((List<?>) blocksValue).isEmpty()) {
-                    throw new IOException("Anthropic 响应中没有 content");
-                }
-                StringBuilder combined = new StringBuilder();
-                for (Object item : (List<?>) blocksValue) {
-                    Map<String, Object> block = MiniJson.object(item);
-                    if ("text".equals(MiniJson.string(block.get("type"), ""))) {
-                        combined.append(MiniJson.string(block.get("text"), ""));
-                    }
-                }
-                content = combined.toString();
-            } else {
-                Object choicesValue = root.get("choices");
-                if (!(choicesValue instanceof List) || ((List<?>) choicesValue).isEmpty()) {
-                    throw new IOException("API 响应中没有 choices");
-                }
-                Map<String, Object> choice = MiniJson.object(((List<?>) choicesValue).get(0));
-                Map<String, Object> resultMessage = MiniJson.object(choice.get("message"));
-                content = MiniJson.string(resultMessage.get("content"), "");
-            }
-            if (content.isEmpty()) throw new IOException("API 响应中没有翻译内容");
-            return content;
+            return parseResponseContent(protocol, response);
         } finally {
             connection.disconnect();
         }
     }
 
+
+
+    private static String validateSettings(
+            String apiKey, String endpoint, String model, String protocol, String target) {
+        if (apiKey.isEmpty()) return "尚未设置 API Key。";
+        if (!"openai".equals(protocol) && !"anthropic".equals(protocol)) {
+            return "不支持的协议：" + protocol;
+        }
+        if (model.isEmpty()) return "尚未填写模型名称。请在 autolang.json 中填写 model。";
+        if (endpoint.isEmpty()) return "尚未填写 API 地址。";
+        if (apiKey.length() > 512 || hasHeaderControl(apiKey)
+                || endpoint.length() > 512 || model.length() > 128 || target.length() > 64) {
+            return "API 设置超出长度或格式限制";
+        }
+        return null;
+    }
+
+    /** Sends a short API check through the same queue, limiter and request parser. */
+    void testConnection(Consumer<String> completion) {
+        if (completion == null || closed) return;
+
+        AutoLangConfig.Settings settings = config.snapshot();
+        String apiKey = safe(settings.apiKey);
+        String endpoint = safe(settings.apiUrl);
+        String model = safe(settings.model);
+        String protocol = defaulted(settings.protocol, "openai").toLowerCase(Locale.ROOT);
+        String target = defaulted(settings.targetLanguage, "Chinese (Simplified)");
+        String invalid = validateSettings(apiKey, endpoint, model, protocol, target);
+        if (invalid != null) {
+            if (apiKey.isEmpty()) notifyMissingKey();
+            else notifyError(new IOException(invalid));
+            completion.accept("测试失败：" + invalid);
+            return;
+        }
+        if (!testRunning.compareAndSet(false, true)) {
+            completion.accept("已有 API 测试正在进行。");
+            return;
+        }
+
+        try {
+            worker.execute(() -> {
+                try {
+                    awaitRequestSlot();
+                    String reply = request(
+                            endpoint, apiKey, model, protocol, target,
+                            "Reply with exactly: OK");
+                    completion.accept("API 请求成功。返回：" + shortResult(reply));
+                } catch (Exception error) {
+                    notifyError(error);
+                    completion.accept("API 测试失败：" + shortResult(error.getMessage()));
+                } finally {
+                    testRunning.set(false);
+                }
+            });
+        } catch (RejectedExecutionException full) {
+            testRunning.set(false);
+            String message = "翻译队列已满，无法执行 API 测试。";
+            notifyError(new IOException(message, full));
+            completion.accept(message);
+        }
+    }
+
+    private static String shortResult(String value) {
+        if (value == null || value.trim().isEmpty()) return "(空)";
+        String result = value.replaceAll("[\\\\r\\\\n\\\\t]+", " ")
+                .replaceAll("\\\\s+", " ").trim();
+        return result.length() > 80 ? result.substring(0, 80) + "..." : result;
+    }
+
+    /** Parses text returned by OpenAI Chat Completions or Anthropic Messages. */
+    static String parseResponseContent(String protocol, String response) throws IOException {
+        try {
+            Map<String, Object> root = MiniJson.object(MiniJson.parse(response));
+            Object blocks;
+            if ("anthropic".equals(protocol)) {
+                blocks = root.get("content");
+            } else {
+                Object choices = root.get("choices");
+                if (!(choices instanceof List) || ((List<?>) choices).isEmpty()) {
+                    throw new IOException("OpenAI 响应中没有 choices");
+                }
+                Map<String, Object> choice = MiniJson.object(((List<?>) choices).get(0));
+                Map<String, Object> message = MiniJson.object(choice.get("message"));
+                Object content = message.get("content");
+                if (content instanceof String) return (String) content;
+                blocks = content;
+            }
+
+            if (!(blocks instanceof List)) {
+                throw new IOException("API 响应中没有文本内容");
+            }
+            StringBuilder combined = new StringBuilder();
+            for (Object item : (List<?>) blocks) {
+                Map<String, Object> block = MiniJson.object(item);
+                String type = MiniJson.string(block.get("type"), "");
+                if ("text".equals(type) || type.isEmpty()) {
+                    combined.append(MiniJson.string(block.get("text"), ""));
+                }
+            }
+            if (combined.length() == 0) {
+                throw new IOException("API 响应中没有翻译内容");
+            }
+            return combined.toString();
+        } catch (IllegalArgumentException malformed) {
+            throw new IOException("API 响应 JSON 格式不正确", malformed);
+        }
+    }
 
     /**
      * Accepts either a complete endpoint URL or the provider's API root.
