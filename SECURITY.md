@@ -9,6 +9,7 @@ AutoLang is a client-side Minecraft Fabric mod.
 - Settings are stored as plain-text JSON at Fabric's standard config path: `<Minecraft game directory>/config/autolang.json`.
 - The file is limited to 8 KiB. Writes use a temporary file and atomic replacement where supported.
 - POSIX file permissions are restricted to the current owner where supported. This is not encryption.
+- Config saves try atomic replacement first and fall back to normal replacement on Windows/filesystems that reject atomic moves. A failed save is reported in the settings screen and log.
 
 ## Message selection and privacy
 
