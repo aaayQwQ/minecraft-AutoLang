@@ -1,34 +1,38 @@
 # AutoLang security notes
 
-## Runtime behavior
+## Runtime scope
 
 AutoLang is a client-side Minecraft Fabric mod.
 
-- It does not launch processes or execute shell commands.
-- It does not download or install updates.
-- It does not read browser data, cookies, game accounts, or other files.
-- It reads and writes only the AutoLang settings file at `config/autolang.json`.
-- It does not contain analytics, telemetry, advertisements, or remote code loading.
-- It does not contact a hard-coded tracking server.
+- No process creation, shell execution, script evaluation, dynamic class loading, remote code loading, updater, telemetry, ads, or analytics.
+- No access to browser profiles, cookies, Minecraft account credentials, or unrelated user files.
+- Configuration is read and written only under the Fabric config directory.
+- Configuration loading is limited to 8 KiB and rejects a symbolic-link config file.
+- Configuration writes use a temporary file and atomic replacement where supported.
+- POSIX config permissions are restricted to the current owner where supported.
 
-## Network behavior
+## Network and privacy
 
-For incoming player chat and normal server chat messages, AutoLang sends the message text to the HTTPS API endpoint configured by the user. The request uses the API key entered by the user.
+- Player chat text selected for translation is sent to the official OpenAI HTTPS endpoint.
+- The API destination is fixed to `https://api.openai.com/v1/chat/completions`. Custom endpoints are disabled to prevent API-key exfiltration.
+- HTTPS is mandatory; redirects, URL credentials, alternate hosts, ports, paths, query strings, and fragments are rejected.
+- Server/system messages are not sent by default. Users must explicitly enable this in the in-game settings.
+- Requests have connection/read timeouts, bounded queues, bounded input, and a 16 KiB response limit.
+- Remote error response bodies are not displayed or logged.
+- Translation requests necessarily disclose the selected chat text and API key to OpenAI.
 
-The default endpoint is the OpenAI Chat Completions endpoint. A custom endpoint is allowed for OpenAI-compatible services, but the user must trust that service because it receives the submitted chat text and API key.
+## API key storage limitation
 
-AutoLang rejects non-HTTPS endpoints and disables HTTP redirects so the API key is not forwarded to a redirect destination.
+The API key is stored in `config/autolang.json` so it survives restarts. This is plaintext storage, not encryption. File permissions are restricted on POSIX systems where supported, but local administrator/root accounts and other processes running as the same user may still read it. Do not use a key with broader privileges or spending limits than necessary. Remove the key from the settings and revoke it at the provider if the device or config file may have been exposed.
 
 ## Dependencies
 
-The runtime uses Java SE APIs for HTTP, JSON parsing/encoding, files, collections, concurrency, and logging.
+Runtime code uses Java SE APIs for networking, JSON parsing/encoding, files, collections, concurrency, and logging. Minecraft, Fabric Loader, and Fabric API are required platform APIs. No Gson, Mod Menu, OkHttp, Apache HttpClient, SLF4J, or LWJGL classes are directly imported or bundled.
 
-The only required game-platform APIs are Minecraft, Fabric Loader, and Fabric API. No Gson, Mod Menu, OkHttp, Apache HttpClient, SLF4J, or LWJGL classes are bundled or directly imported by AutoLang.
+Gradle, Fabric Loom, and GitHub Actions are build infrastructure, not runtime dependencies.
 
-Fabric Loom and Gradle are build tools only; they are not included in the mod JAR.
+## Build verification
 
-## Artifact verification
+CI builds on Java 17 and 21, runs the built-in JSON tests, audits JAR entries, checks source imports, and publishes SHA-256 checksums and a JAR content manifest.
 
-GitHub Actions lists the JAR contents, rejects known third-party package namespaces, runs the built-in JSON smoke tests, and publishes a SHA-256 checksum with the JAR.
-
-A checksum confirms that a downloaded file matches the artifact produced by that workflow. It is not a malware scan or a digital signature.
+A successful build and checksum establish reproducibility/integrity for that artifact, not a malware certification or digital signature. CI dependencies and the upstream Minecraft/Fabric toolchain remain part of the software supply chain.
