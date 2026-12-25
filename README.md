@@ -1,7 +1,7 @@
 # AutoLang
 
 一个 Minecraft **Fabric 客户端模组**：把游戏里收到的聊天消息发送到你配置的
-OpenAI 兼容 / Anthropic 接口，自动翻译成中文（或其他目标语言），并显示在聊天栏。
+OpenAI 兼容 / Anthropic 接口，自动翻译成中文（或其他目标语言），并以独立 HUD 消息流显示在屏幕左上角。
 
 - 适用版本：Minecraft **1.20.1** + Fabric Loader ≥ 0.14.22 + Fabric API
 - 仅客户端安装即可，服务器无需安装
@@ -74,13 +74,14 @@ Anthropic（Claude）示例：
   把 `translateServerMessages` 设为 `true` 即可覆盖这类消息。
 - **中文消息不会被翻译**：目标语言为中文时，已经是中文的消息会自动跳过。
 - **限流**：每分钟最多 8 次请求、相邻请求至少间隔 3 秒；相同消息会合并请求并缓存译文（128 条）。
-- 翻译结果与错误提示都以灰色/红色 `[AutoLang]` 前缀显示在聊天栏，失败详情也会写入游戏日志。配置状态页可发送一条简短测试请求，检查当前 API 地址、密钥、模型及响应格式。
+- 翻译结果不会写入 Minecraft 聊天栏，而是在屏幕左上角按到达顺序逐条显示：玩家消息为 `名字： 内容`，服务器消息为 `服务器：内容`。背景为 50% 不透明度，消息约 12 秒后淡出；失败详情仍写入游戏日志。配置状态页可发送一条简短测试请求，检查当前 API 地址、密钥、模型及响应格式。
 
 ## 项目结构
 
 ```
 src/main/java/com/aaayq/autolang/
-├── AutoLangClient.java        # 入口：事件注册、按键、聊天栏输出
+├── AutoLangClient.java        # 入口：事件注册、按键与消息接入
+├── AutoLangHud.java           # 左上角半透明翻译消息流
 ├── AutoLangConfig.java        # 只读配置加载 + 每秒变更检测
 ├── AutoLangConfigScreen.java  # 按 K 打开的配置状态页
 ├── MiniJson.java              # 极简 JSON 解析/序列化（仅标准库）

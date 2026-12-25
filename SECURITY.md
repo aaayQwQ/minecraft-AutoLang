@@ -30,7 +30,8 @@ AutoLang is a client-side Minecraft Fabric mod.
 - Duplicate pending messages are coalesced into one request. The in-memory translation cache is limited to 128 entries.
 - Input is limited to 1,000 characters, output to 1,200 characters, and the HTTP response to 24,000 characters.
 - Connect and read timeouts are eight and twelve seconds.
-- API error details are shown in chat and logged with the API key redacted and the text truncated; they are never written to disk by the mod itself.
+- API error details are shown in the upper-left AutoLang HUD and logged with the API key redacted and the text truncated; they are never written to disk by the mod itself.
+- Translations and diagnostic notices are not inserted into Minecraft's chat history. The HUD keeps a bounded in-memory queue and removes entries after twelve seconds.
 
 ## Dependencies
 

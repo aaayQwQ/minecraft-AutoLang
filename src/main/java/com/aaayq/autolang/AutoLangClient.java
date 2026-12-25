@@ -8,8 +8,6 @@ import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 
 import java.util.function.Consumer;
 import java.util.logging.Logger;
@@ -26,6 +24,7 @@ public final class AutoLangClient implements ClientModInitializer {
     public void onInitializeClient() {
         CONFIG.load();
         translator = new Translator(CONFIG);
+        AutoLangHud.register();
 
         openConfigKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.autolang.open_config",
@@ -71,7 +70,7 @@ public final class AutoLangClient implements ClientModInitializer {
             MinecraftClient client = MinecraftClient.getInstance();
             AutoLangConfig.Settings settings = CONFIG.snapshot();
             if (!settings.translateServerMessages || client.player == null) return;
-            translator.translate(message.getString(), "Server");
+            translator.translate(message.getString(), AutoLangHud.SERVER_SOURCE);
         });
 
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
@@ -96,24 +95,10 @@ public final class AutoLangClient implements ClientModInitializer {
     }
 
     static void showTranslation(String sender, String translated) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        client.execute(() -> {
-            if (client.inGameHud != null && client.player != null) {
-                Text line = Text.literal(
-                        "[AutoLang] " + sender + ": " + translated)
-                        .formatted(Formatting.GRAY);
-                client.inGameHud.getChatHud().addMessage(line);
-            }
-        });
+        AutoLangHud.addTranslation(sender, translated);
     }
 
-    static void showStatus(String message, Formatting color) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        client.execute(() -> {
-            if (client.inGameHud != null && client.player != null) {
-                client.inGameHud.getChatHud().addMessage(
-                        Text.literal("[AutoLang] " + message).formatted(color));
-            }
-        });
+    static void showStatus(String message, net.minecraft.util.Formatting color) {
+        AutoLangHud.addStatus(message, color);
     }
 }

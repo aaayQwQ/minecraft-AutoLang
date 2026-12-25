@@ -69,6 +69,13 @@ public final class TranslatorSelfTest {
         }
         require(badResponseRejected, "invalid success response is rejected");
 
+        require("Alex： Hello".equals(
+                AutoLangHud.formatTranslation("Alex", "Hello")),
+                "player translation uses player label");
+        require("服务器：Hello".equals(
+                AutoLangHud.formatTranslation(AutoLangHud.SERVER_SOURCE, "Hello")),
+                "server translation uses server label");
+
         System.out.println("TranslatorSelfTest: PASS");
     }
 
