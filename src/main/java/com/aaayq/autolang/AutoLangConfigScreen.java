@@ -14,6 +14,7 @@ public final class AutoLangConfigScreen extends Screen {
     private TextFieldWidget modelField;
     private TextFieldWidget targetField;
     private boolean enabledValue;
+    private boolean serverMessagesValue;
 
     public AutoLangConfigScreen(Screen parent) {
         super(Text.literal("AutoLang - 翻译设置"));
@@ -25,6 +26,7 @@ public final class AutoLangConfigScreen extends Screen {
         int x = width / 2 - 140;
         int y = 55;
         enabledValue = AutoLangClient.CONFIG.enabled;
+        serverMessagesValue = AutoLangClient.CONFIG.translateServerMessages;
 
         apiKeyField = addDrawableChild(new TextFieldWidget(
                 textRenderer, x, y, 280, 20, Text.literal("OpenAI API Key")));
@@ -52,18 +54,23 @@ public final class AutoLangConfigScreen extends Screen {
             button.setMessage(enabledText());
         }).dimensions(x, y + 176, 280, 20).build());
 
+        addDrawableChild(ButtonWidget.builder(serverMessagesText(), button -> {
+            serverMessagesValue = !serverMessagesValue;
+            button.setMessage(serverMessagesText());
+        }).dimensions(x, y + 208, 280, 20).build());
+
         addDrawableChild(ButtonWidget.builder(Text.literal("保存并关闭"), button -> {
             save();
             if (client != null) {
                 client.setScreen(parent);
             }
-        }).dimensions(x, y + 208, 135, 20).build());
+        }).dimensions(x, y + 240, 135, 20).build());
 
         addDrawableChild(ButtonWidget.builder(Text.literal("取消"), button -> {
             if (client != null) {
                 client.setScreen(parent);
             }
-        }).dimensions(x + 145, y + 208, 135, 20).build());
+        }).dimensions(x + 145, y + 240, 135, 20).build());
 
         setInitialFocus(apiKeyField);
     }
@@ -72,9 +79,14 @@ public final class AutoLangConfigScreen extends Screen {
         return Text.literal("自动翻译：" + (enabledValue ? "开启" : "关闭"));
     }
 
+    private Text serverMessagesText() {
+        return Text.literal("翻译服务器系统消息：" + (serverMessagesValue ? "开启" : "关闭"));
+    }
+
     private void save() {
         AutoLangConfig config = AutoLangClient.CONFIG;
         config.enabled = enabledValue;
+        config.translateServerMessages = serverMessagesValue;
         config.apiKey = apiKeyField.getText().trim();
         config.apiUrl = "https://api.openai.com/v1/chat/completions";
         config.model = nonEmpty(modelField.getText(), "gpt-4o-mini");
@@ -103,6 +115,7 @@ public final class AutoLangConfigScreen extends Screen {
         context.drawTextWithShadow(textRenderer, "API 地址（安全锁定为 OpenAI 官方）", x, 87, 0xA0A0A0);
         context.drawTextWithShadow(textRenderer, "模型名称", x, 131, 0xA0A0A0);
         context.drawTextWithShadow(textRenderer, "翻译目标语言", x, 175, 0xA0A0A0);
+        context.drawTextWithShadow(textRenderer, "默认关闭，避免发送服务器通知中的私人信息。", x, 222, 0xAAAAAA);
     }
 
     @Override
