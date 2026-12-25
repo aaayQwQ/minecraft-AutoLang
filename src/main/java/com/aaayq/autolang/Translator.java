@@ -31,7 +31,7 @@ final class Translator {
     private static final int MAX_OUTPUT_TOKENS = 384;
     private static final int MAX_RESPONSE_CHARS = 24000;
     private static final int CACHE_SIZE = 128;
-    private static final int QUEUE_SIZE = 3;
+    private static final int QUEUE_SIZE = 16;
     private static final int MAX_PENDING = QUEUE_SIZE + 1;
     private static final int MAX_PENDING_SENDERS = 8;
     private static final int MAX_REQUESTS_PER_MINUTE = 8;
@@ -141,7 +141,7 @@ final class Translator {
                 return;
             }
 
-            if (pending.size() >= MAX_PENDING || !tryReserveRequest()) {
+            if (pending.size() >= MAX_PENDING) {
                 notifyError(new IOException("翻译请求达到安全限额；请稍后再发送消息"));
                 return;
             }
@@ -154,6 +154,7 @@ final class Translator {
         try {
             worker.execute(() -> {
                 try {
+                    awaitRequestSlot();
                     String result = request(
                             requestEndpoint, apiKey, requestModel,
                             requestTarget, message);
@@ -192,24 +193,41 @@ final class Translator {
         }
     }
 
-    private boolean tryReserveRequest() {
-        long now = System.nanoTime();
-        while (!requestTimes.isEmpty()
-                && now - requestTimes.peekFirst() >= REQUEST_WINDOW_NANOS) {
-            requestTimes.removeFirst();
-        }
+    /**
+     * Pace requests on the worker thread instead of dropping normal chat bursts.
+     * The queue remains bounded, and the same global limits still apply.
+     */
+    private void awaitRequestSlot() throws IOException {
+        while (true) {
+            long waitNanos;
+            long now = System.nanoTime();
 
-        if (requestTimes.size() >= MAX_REQUESTS_PER_MINUTE) {
-            return false;
-        }
-        if (lastRequestNanos != 0L
-                && now - lastRequestNanos < MIN_REQUEST_INTERVAL_NANOS) {
-            return false;
-        }
+            while (!requestTimes.isEmpty()
+                    && now - requestTimes.peekFirst() >= REQUEST_WINDOW_NANOS) {
+                requestTimes.removeFirst();
+            }
 
-        requestTimes.addLast(now);
-        lastRequestNanos = now;
-        return true;
+            long intervalWait = lastRequestNanos == 0L
+                    ? 0L
+                    : MIN_REQUEST_INTERVAL_NANOS - (now - lastRequestNanos);
+            long windowWait = requestTimes.size() >= MAX_REQUESTS_PER_MINUTE
+                    ? REQUEST_WINDOW_NANOS - (now - requestTimes.peekFirst())
+                    : 0L;
+
+            waitNanos = Math.max(intervalWait, windowWait);
+            if (waitNanos <= 0L) {
+                requestTimes.addLast(now);
+                lastRequestNanos = now;
+                return;
+            }
+
+            try {
+                TimeUnit.NANOSECONDS.sleep(waitNanos);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("翻译请求已中断", interrupted);
+            }
+        }
     }
 
     private void notifyMissingKey() {
