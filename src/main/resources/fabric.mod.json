@@ -3,7 +3,7 @@
   "id": "autolang",
   "version": "${version}",
   "name": "AutoLang",
-  "description": "Translate incoming multiplayer chat with the OpenAI API.",
+  "description": "Translate selected player and server chat with a rate-limited HTTPS API.",
   "authors": ["aaayQwQ"],
   "environment": "client",
   "license": "MIT",
