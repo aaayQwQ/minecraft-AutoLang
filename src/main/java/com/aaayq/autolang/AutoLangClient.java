@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.client.util.InputUtil;
 
 import java.util.function.Consumer;
@@ -69,9 +70,37 @@ public final class AutoLangClient implements ClientModInitializer {
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             MinecraftClient client = MinecraftClient.getInstance();
             AutoLangConfig.Settings settings = CONFIG.snapshot();
-            if (!settings.translateServerMessages || client.player == null) return;
-            translator.translate(message.getString(), AutoLangHud.SERVER_SOURCE);
+            if (client.player == null) return;
+
+            // Some servers relay unsigned player chat through the GAME event.
+            // Match explicit sender labels against names currently in the tab list.
+            ChatMessageClassifier.Match playerChat =
+                    classifyGameMessage(message.getString(), client);
+            if (playerChat != null) {
+                if (settings.translatePlayerMessages
+                        && !playerChat.sender.equalsIgnoreCase(client.getSession().getUsername())) {
+                    translator.translate(playerChat.message, playerChat.sender);
+                }
+                return;
+            }
+
+            // Unmatched GAME messages are server/system messages.
+            if (settings.translateServerMessages) {
+                translator.translate(message.getString(), AutoLangHud.SERVER_SOURCE);
+            }
         });
+
+    private static ChatMessageClassifier.Match classifyGameMessage(
+            String rawMessage, MinecraftClient client) {
+        if (rawMessage == null || client.getNetworkHandler() == null) return null;
+
+        java.util.List<String> knownNames = new java.util.ArrayList<String>();
+        for (PlayerListEntry entry : client.getNetworkHandler().getPlayerList()) {
+            if (entry.getProfile() != null) knownNames.add(entry.getProfile().getName());
+            if (entry.getDisplayName() != null) knownNames.add(entry.getDisplayName().getString());
+        }
+        return ChatMessageClassifier.classify(rawMessage, knownNames);
+    }
 
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             Translator current = translator;

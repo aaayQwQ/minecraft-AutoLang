@@ -100,6 +100,8 @@ public final class AutoLangConfig {
                     .toLowerCase(java.util.Locale.ROOT);
             String language = readString(
                     values, "targetLanguage", DEFAULT_LANGUAGE, 64);
+            int hudX = readInt(values, "hudX", 8, 0, 4096);
+            int hudY = readInt(values, "hudY", 8, 0, 4096);
 
             if (!"openai".equals(protocol) && !"anthropic".equals(protocol)) {
                 throw new IOException("protocol 只支持 openai 或 anthropic");
@@ -111,7 +113,7 @@ public final class AutoLangConfig {
                 throw new IOException("model 包含不允许的控制字符");
             }
 
-            current = new Settings(players, server, key, url, model, protocol, language);
+            current = new Settings(players, server, key, url, model, protocol, language, hudX, hudY);
             loadState = "loaded";
             lastLoadError = "";
             LOGGER.info("Loaded AutoLang configuration: " + file);
@@ -195,6 +197,20 @@ public final class AutoLangConfig {
         return ((Boolean) value).booleanValue();
     }
 
+    private static int readInt(
+            Map<String, Object> values, String name, int fallback, int minimum, int maximum)
+            throws IOException {
+        if (!values.containsKey(name)) return fallback;
+        Object value = values.get(name);
+        if (!(value instanceof Number)) throw new IOException(name + " 必须是整数");
+        double number = ((Number) value).doubleValue();
+        if (!Double.isFinite(number) || number != Math.rint(number)
+                || number < minimum || number > maximum) {
+            throw new IOException(name + " 必须是 " + minimum + " 到 " + maximum + " 之间的整数");
+        }
+        return (int) number;
+    }
+
     private static String readString(
             Map<String, Object> values, String name, String fallback, int maximum)
             throws IOException {
@@ -240,9 +256,11 @@ public final class AutoLangConfig {
         public final String model;
         public final String protocol;
         public final String targetLanguage;
+        public final int hudX;
+        public final int hudY;
 
         private Settings(boolean players, boolean server, String key, String url,
-                         String model, String protocol, String language) {
+                         String model, String protocol, String language, int hudX, int hudY) {
             this.translatePlayerMessages = players;
             this.translateServerMessages = server;
             this.apiKey = key;
@@ -250,10 +268,12 @@ public final class AutoLangConfig {
             this.model = model;
             this.protocol = protocol;
             this.targetLanguage = language;
+            this.hudX = hudX;
+            this.hudY = hudY;
         }
 
         private static Settings defaults() {
-            return new Settings(true, false, "", "", "", "openai", DEFAULT_LANGUAGE);
+            return new Settings(true, false, "", "", "", "openai", DEFAULT_LANGUAGE, 8, 8);
         }
     }
 }

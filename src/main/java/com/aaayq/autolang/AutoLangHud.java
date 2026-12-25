@@ -23,8 +23,6 @@ import java.util.List;
 final class AutoLangHud {
     static final String SERVER_SOURCE = "\u0000autolang:server";
 
-    private static final int LEFT = 8;
-    private static final int TOP = 8;
     private static final int HORIZONTAL_PADDING = 4;
     private static final int VERTICAL_PADDING = 2;
     private static final int LINE_HEIGHT = 9;
@@ -51,7 +49,7 @@ final class AutoLangHud {
         }
         String name = sender == null || sender.trim().isEmpty()
                 ? "玩家" : sender.trim();
-        return name + "： " + value;
+        return name + "：" + value;
     }
 
     static void addTranslation(String sender, String translated) {
@@ -62,7 +60,7 @@ final class AutoLangHud {
             labelColor = Formatting.GOLD;
         } else {
             label = sender == null || sender.trim().isEmpty()
-                    ? "玩家： " : sender.trim() + "： ";
+                    ? "玩家：" : sender.trim() + "：";
             labelColor = Formatting.AQUA;
         }
 
@@ -97,11 +95,16 @@ final class AutoLangHud {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.textRenderer == null) return;
 
-        int availableWidth = Math.max(40, client.getWindow().getScaledWidth() - LEFT * 2);
+        AutoLangConfig.Settings settings = AutoLangClient.CONFIG.snapshot();
+        int screenWidth = client.getWindow().getScaledWidth();
+        int screenHeight = client.getWindow().getScaledHeight();
+        int left = Math.max(0, Math.min(settings.hudX, Math.max(0, screenWidth - 40)));
+        int top = Math.max(0, Math.min(settings.hudY, Math.max(0, screenHeight - 24)));
+        int availableWidth = Math.max(40, screenWidth - left - 8);
         int textWidth = Math.min(360, availableWidth - HORIZONTAL_PADDING * 2);
         int maximumLines = Math.min(
                 MAX_VISIBLE_LINES,
-                Math.max(1, (client.getWindow().getScaledHeight() - TOP - 12) / ROW_HEIGHT));
+                Math.max(1, (screenHeight - top - 12) / ROW_HEIGHT));
 
         List<RenderedLine> lines = new ArrayList<RenderedLine>();
         long now = System.currentTimeMillis();
@@ -130,7 +133,7 @@ final class AutoLangHud {
         }
 
         TextRenderer renderer = client.textRenderer;
-        int y = TOP;
+        int y = top;
         for (RenderedLine line : lines) {
             float fade = line.age >= VISIBLE_MILLIS - FADE_MILLIS
                     ? Math.max(0.0f,
@@ -147,15 +150,15 @@ final class AutoLangHud {
                     textWidth + HORIZONTAL_PADDING * 2,
                     width + HORIZONTAL_PADDING * 2);
             context.fill(
-                    LEFT, y,
-                    LEFT + Math.max(24, boxWidth),
+                    left, y,
+                    left + Math.max(24, boxWidth),
                     y + ROW_HEIGHT,
                     background);
 
             context.drawTextWithShadow(
                     renderer,
                     line.text,
-                    LEFT + HORIZONTAL_PADDING,
+                    left + HORIZONTAL_PADDING,
                     y + VERTICAL_PADDING,
                     textColor);
             y += ROW_HEIGHT;
