@@ -34,7 +34,7 @@ public final class AutoLangConfig {
             model = MiniJson.string(values.get("model"), "gpt-4o-mini");
             targetLanguage = MiniJson.string(values.get("targetLanguage"), "Chinese (Simplified)");
         } catch (Exception error) {
-            AutoLangClient.LOGGER.warn("Could not load AutoLang configuration: {}", error.getMessage());
+            AutoLangClient.LOGGER.warning("Could not load AutoLang configuration: " + error.getMessage());
         }
     }
 
@@ -50,7 +50,7 @@ public final class AutoLangConfig {
             Files.createDirectories(FILE.getParent());
             Files.write(FILE, MiniJson.stringify(values).getBytes(StandardCharsets.UTF_8));
         } catch (IOException error) {
-            AutoLangClient.LOGGER.warn("Could not save AutoLang configuration: {}", error.getMessage());
+            AutoLangClient.LOGGER.warning("Could not save AutoLang configuration: " + error.getMessage());
         }
     }
 }
