@@ -102,8 +102,8 @@ public final class AutoLangConfigScreen extends Screen {
         config.targetLanguage = nonEmpty(
                 targetField.getText(), "Chinese (Simplified)");
         if (!config.save()) {
-            saveError = "保存失败。请检查文件权限："
-                    + AutoLangConfig.getConfigFile().toAbsolutePath();
+            saveError = "保存失败：" + config.getLastSaveError()
+                    + "；位置：" + AutoLangConfig.getConfigFile().toAbsolutePath();
             return false;
         }
 
