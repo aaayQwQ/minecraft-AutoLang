@@ -98,7 +98,7 @@ public final class AutoLangConfig {
                     Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
                     temporary = null;
                 } catch (IOException moveError) {
-                    // Some file systems and security products reject replacement moves.
+                    // Some file systems reject replacement moves.
                     // Copying a completed temporary file is the final portable fallback.
                     try {
                         Files.copy(temporary, file, StandardCopyOption.REPLACE_EXISTING);
@@ -106,8 +106,7 @@ public final class AutoLangConfig {
                         temporary = null;
                     } catch (IOException copyError) {
                         // Last fallback: write directly to the destination. This handles
-                        // Windows security software that permits normal writes but blocks
-                        // rename/copy replacement operations.
+                        // File systems that permit direct writes but reject rename/copy replacement.
                         try {
                             Files.write(file, data,
                                     java.nio.file.StandardOpenOption.CREATE,
