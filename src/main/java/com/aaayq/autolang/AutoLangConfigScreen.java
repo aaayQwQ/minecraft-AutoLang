@@ -15,6 +15,7 @@ public final class AutoLangConfigScreen extends Screen {
     private TextFieldWidget targetField;
     private boolean playerMessages;
     private boolean serverMessages;
+    private String saveError = "";
 
     public AutoLangConfigScreen(Screen parent) {
         super(Text.literal("AutoLang - 翻译设置"));
@@ -66,8 +67,7 @@ public final class AutoLangConfigScreen extends Screen {
 
         addDrawableChild(ButtonWidget.builder(
                 Text.literal("保存并关闭"), button -> {
-                    save();
-                    if (client != null) {
+                    if (save() && client != null) {
                         client.setScreen(parent);
                     }
                 }).dimensions(x, y + 211, 135, 20).build());
@@ -92,7 +92,7 @@ public final class AutoLangConfigScreen extends Screen {
                 + "翻译服务器系统消息");
     }
 
-    private void save() {
+    private boolean save() {
         AutoLangConfig config = AutoLangClient.CONFIG;
         config.translatePlayerMessages = playerMessages;
         config.translateServerMessages = serverMessages;
@@ -101,12 +101,18 @@ public final class AutoLangConfigScreen extends Screen {
         config.model = nonEmpty(modelField.getText(), "gpt-4o-mini");
         config.targetLanguage = nonEmpty(
                 targetField.getText(), "Chinese (Simplified)");
-        config.save();
+        if (!config.save()) {
+            saveError = "保存失败。请检查文件权限："
+                    + AutoLangConfig.getConfigFile().toAbsolutePath();
+            return false;
+        }
 
+        saveError = "";
         AutoLangClient.showStatus(
                 "设置已保存。玩家消息：" + (playerMessages ? "开启" : "关闭")
                         + "；服务器消息：" + (serverMessages ? "开启" : "关闭"),
                 net.minecraft.util.Formatting.GREEN);
+        return true;
     }
 
     private static String nonEmpty(String value, String fallback) {
@@ -137,6 +143,10 @@ public final class AutoLangConfigScreen extends Screen {
         context.drawTextWithShadow(
                 textRenderer, "配置位置：Fabric config/autolang.json",
                 x, height - 18, 0xA0A0A0);
+        if (!saveError.isEmpty()) {
+            context.drawTextWithShadow(
+                    textRenderer, saveError, x, height - 34, 0xFF5555);
+        }
     }
 
     @Override
