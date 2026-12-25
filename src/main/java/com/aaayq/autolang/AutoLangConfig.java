@@ -4,7 +4,6 @@ import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -73,7 +72,7 @@ public final class AutoLangConfig {
         }
     }
 
-    public synchronized void save() {
+    public synchronized boolean save() {
         Map<String, Object> values = new LinkedHashMap<String, Object>();
         values.put("translatePlayerMessages",
                 Boolean.valueOf(translatePlayerMessages));
@@ -108,17 +107,27 @@ public final class AutoLangConfig {
                 Files.move(temporary, FILE,
                         StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException error) {
-                Files.move(temporary, FILE,
-                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException atomicError) {
+                // Retry without ATOMIC_MOVE for Windows and unsupported filesystems.
+                try {
+                    Files.move(temporary, FILE,
+                            StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException fallbackError) {
+                    fallbackError.addSuppressed(atomicError);
+                    throw fallbackError;
+                }
             }
 
             temporary = null;
             restrictPermissions(FILE);
+            return true;
         } catch (IOException error) {
             AutoLangClient.LOGGER.warning(
-                    "Could not save AutoLang configuration: "
+                    "Could not save AutoLang configuration to "
+                            + FILE.toAbsolutePath() + ": "
+                            + error.getClass().getSimpleName() + ": "
                             + error.getMessage());
+            return false;
         } finally {
             if (temporary != null) {
                 try {
@@ -128,6 +137,10 @@ public final class AutoLangConfig {
                 }
             }
         }
+    }
+
+    public static Path getConfigFile() {
+        return FILE;
     }
 
     private static String readString(
