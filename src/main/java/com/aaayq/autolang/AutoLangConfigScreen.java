@@ -13,7 +13,7 @@ public final class AutoLangConfigScreen extends Screen {
     private TextFieldWidget apiUrlField;
     private TextFieldWidget modelField;
     private TextFieldWidget targetField;
-    private ButtonWidget enabledButton;
+    private boolean enabledValue;
 
     public AutoLangConfigScreen(Screen parent) {
         super(Text.literal("AutoLang"));
@@ -24,6 +24,7 @@ public final class AutoLangConfigScreen extends Screen {
     protected void init() {
         int x = width / 2 - 125;
         int y = 55;
+        enabledValue = AutoLangClient.CONFIG.enabled;
 
         apiKeyField = addDrawableChild(new TextFieldWidget(
                 textRenderer, x, y, 250, 20, Text.literal("API key")));
@@ -45,8 +46,8 @@ public final class AutoLangConfigScreen extends Screen {
         targetField.setMaxLength(64);
         targetField.setText(AutoLangClient.CONFIG.targetLanguage);
 
-        enabledButton = addDrawableChild(ButtonWidget.builder(enabledText(), button -> {
-            AutoLangClient.CONFIG.enabled = !AutoLangClient.CONFIG.enabled;
+        addDrawableChild(ButtonWidget.builder(enabledText(), button -> {
+            enabledValue = !enabledValue;
             button.setMessage(enabledText());
         }).dimensions(x, y + 176, 250, 20).build());
 
@@ -67,15 +68,22 @@ public final class AutoLangConfigScreen extends Screen {
     }
 
     private Text enabledText() {
-        return Text.literal("Translation: " + (AutoLangClient.CONFIG.enabled ? "ON" : "OFF"));
+        return Text.literal("Translation: " + (enabledValue ? "ON" : "OFF"));
     }
 
     private void save() {
-        AutoLangClient.CONFIG.apiKey = apiKeyField.getText().trim();
-        AutoLangClient.CONFIG.apiUrl = apiUrlField.getText().trim();
-        AutoLangClient.CONFIG.model = modelField.getText().trim();
-        AutoLangClient.CONFIG.targetLanguage = targetField.getText().trim();
-        AutoLangClient.CONFIG.save();
+        AutoLangConfig config = AutoLangClient.CONFIG;
+        config.enabled = enabledValue;
+        config.apiKey = apiKeyField.getText().trim();
+        config.apiUrl = nonEmpty(apiUrlField.getText(), "https://api.openai.com/v1/chat/completions");
+        config.model = nonEmpty(modelField.getText(), "gpt-4o-mini");
+        config.targetLanguage = nonEmpty(targetField.getText(), "Chinese (Simplified)");
+        config.save();
+    }
+
+    private static String nonEmpty(String value, String fallback) {
+        String trimmed = value == null ? "" : value.trim();
+        return trimmed.isEmpty() ? fallback : trimmed;
     }
 
     @Override
