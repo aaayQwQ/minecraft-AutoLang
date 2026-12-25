@@ -192,7 +192,16 @@ final class Translator {
 
     private static String request(String endpoint, String apiKey, String model,
                                   String target, String message) throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(endpoint).openConnection();
+        URL url = new URL(endpoint);
+        if (!"https".equalsIgnoreCase(url.getProtocol())) {
+            throw new IOException("API 地址必须使用 HTTPS");
+        }
+        if (url.getUserInfo() != null) {
+            throw new IOException("API 地址不能包含用户名或密码");
+        }
+
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        connection.setInstanceFollowRedirects(false);
         connection.setRequestMethod("POST");
         connection.setConnectTimeout(10000);
         connection.setReadTimeout(20000);
