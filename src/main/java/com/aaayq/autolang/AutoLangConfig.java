@@ -20,6 +20,7 @@ public final class AutoLangConfig {
     private static final int MAX_CONFIG_BYTES = 8192;
 
     public volatile boolean enabled = true;
+    public volatile boolean translateServerMessages = false;
     public volatile String apiKey = "";
     public volatile String apiUrl = OFFICIAL_API;
     public volatile String model = "gpt-4o-mini";
@@ -40,6 +41,7 @@ public final class AutoLangConfig {
                     MiniJson.parse(new String(Files.readAllBytes(FILE), StandardCharsets.UTF_8))
             );
             enabled = MiniJson.bool(values.get("enabled"), true);
+            translateServerMessages = MiniJson.bool(values.get("translateServerMessages"), false);
             apiKey = limit(MiniJson.string(values.get("apiKey"), ""), 512);
             // Custom API destinations are intentionally disabled to prevent API-key exfiltration.
             apiUrl = OFFICIAL_API;
@@ -53,6 +55,7 @@ public final class AutoLangConfig {
     public synchronized void save() {
         Map<String, Object> values = new LinkedHashMap<String, Object>();
         values.put("enabled", Boolean.valueOf(enabled));
+        values.put("translateServerMessages", Boolean.valueOf(translateServerMessages));
         values.put("apiKey", limit(apiKey, 512));
         values.put("apiUrl", OFFICIAL_API);
         values.put("model", limit(model, 128));
