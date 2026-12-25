@@ -6,24 +6,29 @@ AutoLang is a client-side Minecraft Fabric mod.
 
 - No process creation, shell execution, script evaluation, dynamic class loading, remote code loading, updater, telemetry, ads, or analytics.
 - No access to browser profiles, cookies, Minecraft account credentials, or unrelated user files.
-- Configuration is read and written only under the Fabric config directory.
-- Configuration loading is limited to 8 KiB and rejects a symbolic-link config file.
-- Configuration writes use a temporary file and atomic replacement where supported.
-- POSIX config permissions are restricted to the current owner where supported.
+- Settings are stored as plain-text JSON at Fabric's standard config path: `<Minecraft game directory>/config/autolang.json`.
+- The file is limited to 8 KiB. Writes use a temporary file and atomic replacement where supported.
+- POSIX file permissions are restricted to the current owner where supported. This is not encryption.
 
-## Network and privacy
+## Message selection and privacy
 
-- Player chat text selected for translation is sent to the official OpenAI HTTPS endpoint.
-- The API destination is fixed to `https://api.openai.com/v1/chat/completions`. Custom endpoints are disabled to prevent API-key exfiltration.
-- HTTPS is mandatory; redirects, URL credentials, alternate hosts, ports, paths, query strings, and fragments are rejected.
-- Server/system messages are not sent by default. Users must explicitly enable this in the in-game settings.
-- Requests have connection/read timeouts, bounded queues, bounded input, and a 16 KiB response limit.
-- Remote error response bodies are not displayed or logged.
-- Translation requests necessarily disclose the selected chat text and API key to OpenAI.
+- Player chat translation and server/system message translation have separate in-game switches.
+- Player chat translation defaults to enabled. Server/system message translation defaults to disabled.
+- Only messages selected by those switches are sent to the configured API.
+- The API provider receives the submitted message text and the API key. Do not configure an endpoint you do not trust.
 
-## API key storage limitation
+## Network controls
 
-The API key is stored in `config/autolang.json` so it survives restarts. This is plaintext storage, not encryption. File permissions are restricted on POSIX systems where supported, but local administrator/root accounts and other processes running as the same user may still read it. Do not use a key with broader privileges or spending limits than necessary. Remove the key from the settings and revoke it at the provider if the device or config file may have been exposed.
+- The API URL is configurable for OpenAI-compatible services.
+- HTTPS is mandatory. URL credentials, query strings and fragments are rejected.
+- HTTP redirects are disabled so the API key is not automatically forwarded to another destination.
+- The API key is sent in the HTTPS Authorization header and is stored in plain text in `autolang.json`, as requested.
+- One worker thread is used. The queue holds at most three waiting requests.
+- At most eight unique requests may be queued per rolling minute, with at least three seconds between accepted requests.
+- Duplicate pending messages are coalesced. The in-memory translation cache is limited to 128 entries.
+- Input is limited to 350 characters, output to 1,200 characters, and the HTTP response to 16 KiB.
+- Connect and read timeouts are eight and twelve seconds.
+- Remote API error bodies are not displayed or written to logs.
 
 ## Dependencies
 
@@ -35,4 +40,4 @@ Gradle, Fabric Loom, and GitHub Actions are build infrastructure, not runtime de
 
 CI builds on Java 17 and 21, runs the built-in JSON tests, audits JAR entries, checks source imports, and publishes SHA-256 checksums and a JAR content manifest.
 
-A successful build and checksum establish reproducibility/integrity for that artifact, not a malware certification or digital signature. CI dependencies and the upstream Minecraft/Fabric toolchain remain part of the software supply chain.
+A successful build and checksum establish artifact integrity, not malware certification or a digital signature. CI dependencies and the upstream Minecraft/Fabric toolchain remain part of the software supply chain.
