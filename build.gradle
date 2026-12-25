@@ -30,3 +30,13 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
     withSourcesJar()
 }
+
+tasks.register('miniJsonSelfTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.aaayq.autolang.MiniJsonSelfTest'
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('miniJsonSelfTest')
+}
