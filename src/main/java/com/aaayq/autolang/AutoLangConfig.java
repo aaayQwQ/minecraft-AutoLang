@@ -105,16 +105,30 @@ public final class AutoLangConfig {
                         Files.deleteIfExists(temporary);
                         temporary = null;
                     } catch (IOException copyError) {
-                        copyError.addSuppressed(moveError);
-                        copyError.addSuppressed(atomicError);
-                        throw copyError;
+                        // Last fallback: write directly to the destination. This handles
+                        // Windows security software that permits normal writes but blocks
+                        // rename/copy replacement operations.
+                        try {
+                            Files.write(file, data,
+                                    java.nio.file.StandardOpenOption.CREATE,
+                                    java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                                    java.nio.file.StandardOpenOption.WRITE);
+                            Files.deleteIfExists(temporary);
+                            temporary = null;
+                        } catch (IOException directWriteError) {
+                            directWriteError.addSuppressed(copyError);
+                            directWriteError.addSuppressed(moveError);
+                            directWriteError.addSuppressed(atomicError);
+                            throw directWriteError;
+                        }
                     }
                 }
             }
 
             // Verify the persisted file before reporting success to the settings screen.
-            if (!Files.isRegularFile(file) || Files.size(file) != data.length) {
-                throw new IOException("保存后校验失败");
+            if (!Files.isRegularFile(file) || Files.size(file) != data.length
+                    || !java.util.Arrays.equals(Files.readAllBytes(file), data)) {
+                throw new IOException("保存后内容校验失败；文件可能被安全软件拦截或修改");
             }
             lastSaveError = "";
             AutoLangClient.LOGGER.info("Saved AutoLang configuration to " + file.toAbsolutePath());
