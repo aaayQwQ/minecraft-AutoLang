@@ -157,7 +157,7 @@ final class Translator {
         if (message.length() > 180) {
             message = message.substring(0, 180);
         }
-        AutoLangClient.LOGGER.warn("Translation failed: {}", message);
+        AutoLangClient.LOGGER.warning("Translation failed: " + message);
         AutoLangClient.showStatus("翻译失败：" + message, Formatting.RED);
     }
 
