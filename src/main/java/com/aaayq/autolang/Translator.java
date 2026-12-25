@@ -1,10 +1,5 @@
 package com.aaayq.autolang;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-
 import net.minecraft.util.Formatting;
 
 import java.io.BufferedReader;
@@ -15,10 +10,12 @@ import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -26,7 +23,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** Small bounded translator using only Java networking and Minecraft's bundled Gson. */
+/** Bounded translation client using only Java SE networking and MiniJson. */
 final class Translator {
     private static final int MAX_INPUT_CHARS = 500;
     private static final int MAX_OUTPUT_TOKENS = 120;
@@ -187,12 +184,8 @@ final class Translator {
         int han = 0;
         for (int i = 0; i < value.length(); i++) {
             char ch = value.charAt(i);
-            if (Character.isLetter(ch)) {
-                letters++;
-            }
-            if (ch >= '\u4E00' && ch <= '\u9FFF') {
-                han++;
-            }
+            if (Character.isLetter(ch)) letters++;
+            if (ch >= '\u4E00' && ch <= '\u9FFF') han++;
         }
         return han >= 4 && han * 3 >= letters * 2;
     }
@@ -209,26 +202,26 @@ final class Translator {
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         connection.setRequestProperty("Accept", "application/json");
 
-        JsonObject body = new JsonObject();
-        body.addProperty("model", model);
-        body.addProperty("temperature", 0);
-        body.addProperty("max_tokens", MAX_OUTPUT_TOKENS);
-        body.addProperty("stream", false);
+        Map<String, Object> body = new LinkedHashMap<String, Object>();
+        body.put("model", model);
+        body.put("temperature", Integer.valueOf(0));
+        body.put("max_tokens", Integer.valueOf(MAX_OUTPUT_TOKENS));
+        body.put("stream", Boolean.FALSE);
 
-        JsonArray messages = new JsonArray();
-        JsonObject system = new JsonObject();
-        system.addProperty("role", "system");
-        system.addProperty("content",
-                "Translate into " + target + ". Output only the translation. Preserve names, URLs and game terms.");
+        List<Object> messages = new ArrayList<Object>(2);
+        Map<String, Object> system = new LinkedHashMap<String, Object>();
+        system.put("role", "system");
+        system.put("content", "Translate into " + target
+                + ". Output only the translation. Preserve names, URLs and game terms.");
         messages.add(system);
 
-        JsonObject user = new JsonObject();
-        user.addProperty("role", "user");
-        user.addProperty("content", message);
+        Map<String, Object> user = new LinkedHashMap<String, Object>();
+        user.put("role", "user");
+        user.put("content", message);
         messages.add(user);
-        body.add("messages", messages);
+        body.put("messages", messages);
 
-        byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = MiniJson.stringify(body).getBytes(StandardCharsets.UTF_8);
 
         try {
             connection.setFixedLengthStreamingMode(bytes.length);
@@ -245,28 +238,26 @@ final class Translator {
                 throw new IOException("HTTP " + status + ": " + extractApiError(response));
             }
 
-            JsonObject root = JsonParser.parseString(response).getAsJsonObject();
-            JsonArray choices = root.getAsJsonArray("choices");
-            if (choices == null || choices.size() == 0) {
+            Map<String, Object> root = MiniJson.object(MiniJson.parse(response));
+            Object choicesValue = root.get("choices");
+            if (!(choicesValue instanceof List) || ((List<?>) choicesValue).isEmpty()) {
                 throw new IOException("API response has no choices");
             }
 
-            JsonObject choice = choices.get(0).getAsJsonObject();
-            JsonObject resultMessage = choice.getAsJsonObject("message");
-            if (resultMessage == null || !resultMessage.has("content")) {
+            Map<String, Object> choice = MiniJson.object(((List<?>) choicesValue).get(0));
+            Map<String, Object> resultMessage = MiniJson.object(choice.get("message"));
+            String content = MiniJson.string(resultMessage.get("content"), "");
+            if (content.isEmpty()) {
                 throw new IOException("API response has no message content");
             }
-            JsonElement content = resultMessage.get("content");
-            return content == null || content.isJsonNull() ? "" : content.getAsString();
+            return content;
         } finally {
             connection.disconnect();
         }
     }
 
     private static String readBody(InputStream stream) throws IOException {
-        if (stream == null) {
-            return "";
-        }
+        if (stream == null) return "";
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(stream, StandardCharsets.UTF_8))) {
             StringBuilder text = new StringBuilder();
@@ -283,13 +274,14 @@ final class Translator {
 
     private static String extractApiError(String response) {
         try {
-            JsonObject root = JsonParser.parseString(response).getAsJsonObject();
-            JsonObject error = root.getAsJsonObject("error");
-            if (error != null && error.has("message")) {
-                return error.get("message").getAsString();
+            Map<String, Object> root = MiniJson.object(MiniJson.parse(response));
+            Object errorValue = root.get("error");
+            if (errorValue instanceof Map) {
+                Object message = ((Map<?, ?>) errorValue).get("message");
+                if (message instanceof String) return (String) message;
             }
         } catch (Exception ignored) {
-            // Return a short generic reason for non-JSON proxy/server errors.
+            // Use a generic HTTP error for non-JSON responses.
         }
         return response == null || response.isEmpty() ? "empty error response" : response;
     }
