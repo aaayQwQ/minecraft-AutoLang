@@ -66,7 +66,20 @@ jobs:
           fi
 
           jdeps --ignore-missing-deps -summary "$JAR" | tee build/JAR-MODULES.txt
-          shasum -a 256 "$JAR" | tee build/AutoLang-1.0.3.jar.sha256
+          cat > build/Checksum.java <<'EOF'
+          import java.nio.file.*;
+          import java.security.*;
+          public class Checksum {
+              public static void main(String[] args) throws Exception {
+                  byte[] hash = MessageDigest.getInstance("SHA-256")
+                      .digest(Files.readAllBytes(Paths.get(args[0])));
+                  StringBuilder out = new StringBuilder();
+                  for (byte value : hash) out.append(String.format("%02x", value & 0xff));
+                  System.out.println(out + "  " + args[0]);
+              }
+          }
+          EOF
+          java build/Checksum.java "$JAR" | tee build/AutoLang-1.0.3.jar.sha256
 
       - name: Upload verified mod
         uses: actions/upload-artifact@v4
