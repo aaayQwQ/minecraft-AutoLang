@@ -19,10 +19,14 @@ jobs:
       matrix:
         java: [17, 21]
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: main
+      - name: Download source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p source
+          curl --fail --location --silent --show-error \
+            https://codeload.github.com/aaayQwQ/minecraft-AutoLang/tar.gz/refs/heads/main \
+            | tar -xz --strip-components=1 -C source
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -36,11 +40,12 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build
-        run: gradle --no-daemon build
+        working-directory: source
+        run: gradle --no-daemon clean build
 
       - name: Upload mod
         uses: actions/upload-artifact@v4
         with:
           name: AutoLang-Java-${{ matrix.java }}
-          path: build/libs/AutoLang-1.0.0.jar
+          path: source/build/libs/AutoLang-1.0.0.jar
           if-no-files-found: error
