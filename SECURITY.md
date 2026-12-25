@@ -14,6 +14,7 @@ AutoLang is a client-side Minecraft Fabric mod.
 ## Message selection and privacy
 
 - Player chat translation and server/system message translation have separate switches in the JSON file.
+- Unsigned player chat relayed as a system/game message is classified by matching common explicit sender labels against the live tab list. Matched messages use the player switch; unmatched messages use the server/system switch. Arbitrary custom formats cannot be identified reliably.
 - Player chat translation defaults to enabled. Server/system message translation defaults to disabled.
 - Only messages selected by those switches are sent to the configured API. Messages shorter than 2 characters, longer than 1,000 characters, starting with `/`, or already in the target language are skipped.
 - Clicking **Test API** on the K screen sends one fixed diagnostic prompt through the same configured endpoint; it does not upload chat history or other local files.
@@ -26,8 +27,8 @@ AutoLang is a client-side Minecraft Fabric mod.
 - HTTPS is mandatory. URL credentials and fragments are rejected; query strings are preserved for gateway compatibility.
 - HTTP redirects are not followed, so the API key is never automatically forwarded to another destination.
 - The API key is sent in the HTTPS `Authorization` (OpenAI) or `x-api-key` (Anthropic) header and is stored in plain text in `autolang.json` by design.
-- One worker thread is used. The queue holds at most 16 waiting requests.
-- At most eight requests per rolling minute, with at least three seconds between requests.
+- Three bounded worker threads allow slow requests to overlap. The queue holds at most 16 waiting requests (19 total pending slots including active workers).
+- At most eight requests per rolling minute, with at least three seconds between request starts, enforced by a shared reservation-based limiter across all workers.
 - Duplicate pending messages are coalesced into one request. The in-memory translation cache is limited to 128 entries.
 - Input is limited to 1,000 characters, output to 1,200 characters, and the HTTP response to 24,000 characters.
 - Connect and read timeouts are eight and twelve seconds.

@@ -72,10 +72,13 @@ public final class AutoLangConfigScreen extends Screen {
         context.drawTextWithShadow(textRenderer,
                 "API Key 已隐藏。修改 JSON 后约 1 秒自动重载。",
                 x, 204, 0xA0A0A0);
+        context.drawTextWithShadow(textRenderer,
+                "HUD 坐标（左上角）：X=" + settings.hudX + "，Y=" + settings.hudY,
+                x, 222, 0xA0A0A0);
 
         if (!testStatus.isEmpty()) {
             context.drawTextWithShadow(textRenderer,
-                    shorten(testStatus, 58), x, 230,
+                    shorten(testStatus, 58), x, 246,
                     testStatus.startsWith("API 请求成功") ? 0x55FF55 : 0xFFFF55);
         }
     }
