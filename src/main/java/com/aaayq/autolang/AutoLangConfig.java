@@ -48,8 +48,21 @@ public final class AutoLangConfig {
             if (Files.isSymbolicLink(file)) {
                 throw new IOException("配置文件不能是符号链接");
             }
-            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+            if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
+                // Create a complete default config on the first launch.
+                if (save()) {
+                    AutoLangClient.LOGGER.info(
+                            "Created default AutoLang configuration at "
+                                    + file.toAbsolutePath());
+                } else {
+                    AutoLangClient.LOGGER.severe(
+                            "Could not create the initial AutoLang configuration at "
+                                    + file.toAbsolutePath() + ": " + lastSaveError);
+                }
                 return;
+            }
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("配置路径已存在，但不是普通文件");
             }
 
             long size = Files.size(file);
