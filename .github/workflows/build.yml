@@ -43,9 +43,34 @@ jobs:
         working-directory: source
         run: gradle --no-daemon clean build
 
-      - name: Upload mod
+      - name: Audit jar contents and calculate checksum
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR="build/libs/AutoLang-1.0.0.jar"
+          test -s "$JAR"
+
+          if grep -RInE '^import (com\.google\.gson|com\.terraformersmc|org\.apache|org\.slf4j|org\.lwjgl|okhttp3|retrofit2)' src/main/java; then
+            echo "Unexpected external Java import found."
+            exit 1
+          fi
+
+          jar tf "$JAR" | sort | tee build/JAR-CONTENTS.txt
+
+          if jar tf "$JAR" | grep -E '^(com/google/gson/|com/terraformersmc/|org/apache/|org/slf4j/|org/lwjgl/|okhttp3/|retrofit2/)'; then
+            echo "Unexpected third-party classes packaged in the mod."
+            exit 1
+          fi
+
+          sha256sum "$JAR" | tee build/AutoLang-1.0.0.jar.sha256
+
+      - name: Upload verified mod
         uses: actions/upload-artifact@v4
         with:
-          name: AutoLang-Java-${{ matrix.java }}
-          path: source/build/libs/AutoLang-1.0.0.jar
+          name: AutoLang-Java-${{ matrix.java }}-verified
+          path: |
+            source/build/libs/AutoLang-1.0.0.jar
+            source/build/AutoLang-1.0.0.jar.sha256
+            source/build/JAR-CONTENTS.txt
           if-no-files-found: error
