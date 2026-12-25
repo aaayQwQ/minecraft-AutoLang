@@ -56,7 +56,7 @@ public final class AutoLangClient implements ClientModInitializer {
         // Server notices, join messages and moderation notices arrive as GAME messages.
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
             MinecraftClient client = MinecraftClient.getInstance();
-            if (!CONFIG.enabled || overlay || client.player == null) {
+            if (!CONFIG.enabled || !CONFIG.translateServerMessages || overlay || client.player == null) {
                 return;
             }
             translator.translate(message.getString(), "Server");
