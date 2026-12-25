@@ -123,10 +123,6 @@ public final class AutoLangConfig {
                             java.nio.file.StandardOpenOption.CREATE,
                             java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
                             java.nio.file.StandardOpenOption.WRITE);
-                    if (temporary != null) {
-                        Files.deleteIfExists(temporary);
-                        temporary = null;
-                    }
                 } catch (IOException directWriteError) {
                     directWriteError.addSuppressed(stagedWriteError);
                     throw directWriteError;
