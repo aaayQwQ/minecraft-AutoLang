@@ -34,6 +34,8 @@ public final class AutoLangClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openConfigKey.wasPressed()) {
+                // Reload the last successfully saved values whenever settings open.
+                CONFIG.load();
                 client.setScreen(new AutoLangConfigScreen(client.currentScreen));
             }
         });

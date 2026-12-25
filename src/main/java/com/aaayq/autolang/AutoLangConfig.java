@@ -20,8 +20,6 @@ import java.util.Map;
 public final class AutoLangConfig {
     private static final String FILE_NAME = "autolang.json";
     private static final int MAX_CONFIG_BYTES = 8192;
-    private static final String DEFAULT_API_URL =
-            "https://api.openai.com/v1/chat/completions";
     private static final String DEFAULT_MODEL = "gpt-4o-mini";
     private static final String DEFAULT_LANGUAGE = "Chinese (Simplified)";
 
@@ -30,7 +28,7 @@ public final class AutoLangConfig {
     public volatile boolean translatePlayerMessages = true;
     public volatile boolean translateServerMessages = false;
     public volatile String apiKey = "";
-    public volatile String apiUrl = DEFAULT_API_URL;
+    public volatile String apiUrl = "";
     public volatile String model = DEFAULT_MODEL;
     public volatile String targetLanguage = DEFAULT_LANGUAGE;
 
@@ -49,16 +47,7 @@ public final class AutoLangConfig {
                 throw new IOException("配置文件不能是符号链接");
             }
             if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
-                // Create a complete default config on the first launch.
-                if (save()) {
-                    AutoLangClient.LOGGER.info(
-                            "Created default AutoLang configuration at "
-                                    + file.toAbsolutePath());
-                } else {
-                    AutoLangClient.LOGGER.severe(
-                            "Could not create the initial AutoLang configuration at "
-                                    + file.toAbsolutePath() + ": " + lastSaveError);
-                }
+                resetDefaults();
                 return;
             }
             if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
@@ -89,7 +78,7 @@ public final class AutoLangConfig {
                     values.get("translateServerMessages"), false);
             String loadedApiKey = readString(values, "apiKey", "", 512);
             String loadedApiUrl = readString(
-                    values, "apiUrl", DEFAULT_API_URL, 512);
+                    values, "apiUrl", "", 512);
             String loadedModel = readString(values, "model", DEFAULT_MODEL, 128);
             String loadedLanguage = readString(
                     values, "targetLanguage", DEFAULT_LANGUAGE, 64);
@@ -106,6 +95,15 @@ public final class AutoLangConfig {
                     "Could not load AutoLang configuration from "
                             + file.toAbsolutePath() + ": " + describe(error));
         }
+    }
+
+    private void resetDefaults() {
+        translatePlayerMessages = true;
+        translateServerMessages = false;
+        apiKey = "";
+        apiUrl = "";
+        model = DEFAULT_MODEL;
+        targetLanguage = DEFAULT_LANGUAGE;
     }
 
     /** Saves the current live settings. */

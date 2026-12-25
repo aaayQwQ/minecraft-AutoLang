@@ -50,7 +50,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          JAR="build/libs/AutoLang-1.0.5.jar"
+          JAR="build/libs/AutoLang-1.0.6.jar"
           test -s "$JAR"
 
           if grep -RInE '^import (com\.google\.gson|com\.terraformersmc|org\.apache|org\.slf4j|org\.lwjgl|okhttp3|retrofit2)' src/main/java; then
@@ -79,15 +79,15 @@ jobs:
               }
           }
           EOF
-          java build/Checksum.java "$JAR" | tee build/AutoLang-1.0.5.jar.sha256
+          java build/Checksum.java "$JAR" | tee build/AutoLang-1.0.6.jar.sha256
 
       - name: Upload verified mod
         uses: actions/upload-artifact@v4
         with:
           name: AutoLang-${{ matrix.os }}-Java-${{ matrix.java }}-verified
           path: |
-            source/build/libs/AutoLang-1.0.5.jar
-            source/build/AutoLang-1.0.5.jar.sha256
+            source/build/libs/AutoLang-1.0.6.jar
+            source/build/AutoLang-1.0.6.jar.sha256
             source/build/JAR-CONTENTS.txt
             source/build/JAR-MODULES.txt
           if-no-files-found: error

@@ -102,9 +102,13 @@ final class Translator {
         }
         clearMissingKeyNotice();
 
-        String endpoint = defaulted(
-                config.apiUrl, "https://api.openai.com/v1/chat/completions");
+        String endpoint = safe(config.apiUrl);
         String model = defaulted(config.model, "gpt-4o-mini");
+
+        if (endpoint.isEmpty()) {
+            notifyError(new IOException("尚未填写 API 地址。按 K 打开设置。"));
+            return;
+        }
 
         if (apiKey.length() > 512 || hasHeaderControl(apiKey)
                 || endpoint.length() > 512
