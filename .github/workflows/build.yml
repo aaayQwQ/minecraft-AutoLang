@@ -71,7 +71,7 @@ jobs:
       - name: Upload verified mod
         uses: actions/upload-artifact@v4
         with:
-          name: AutoLang-Java-${{ matrix.java }}-verified
+          name: AutoLang-${{ matrix.os }}-Java-${{ matrix.java }}-verified
           path: |
             source/build/libs/AutoLang-1.0.3.jar
             source/build/AutoLang-1.0.3.jar.sha256
