@@ -86,41 +86,50 @@ public final class AutoLangConfig {
                 throw new IOException("配置内容超过 8 KB 限制");
             }
 
-            temporary = Files.createTempFile(directory, "autolang-", ".tmp");
-            Files.write(temporary, data);
-
+            IOException stagedWriteError = null;
             try {
-                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
-                temporary = null;
-            } catch (IOException atomicError) {
+                temporary = Files.createTempFile(directory, "autolang-", ".tmp");
+                Files.write(temporary, data);
+
                 try {
-                    Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+                    Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING);
                     temporary = null;
-                } catch (IOException moveError) {
-                    // Some file systems reject replacement moves.
-                    // Copying a completed temporary file is the final portable fallback.
+                } catch (IOException atomicError) {
                     try {
-                        Files.copy(temporary, file, StandardCopyOption.REPLACE_EXISTING);
-                        Files.deleteIfExists(temporary);
+                        Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
                         temporary = null;
-                    } catch (IOException copyError) {
-                        // Last fallback: write directly to the destination. This handles
-                        // File systems that permit direct writes but reject rename/copy replacement.
+                    } catch (IOException moveError) {
                         try {
-                            Files.write(file, data,
-                                    java.nio.file.StandardOpenOption.CREATE,
-                                    java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
-                                    java.nio.file.StandardOpenOption.WRITE);
+                            Files.copy(temporary, file, StandardCopyOption.REPLACE_EXISTING);
                             Files.deleteIfExists(temporary);
                             temporary = null;
-                        } catch (IOException directWriteError) {
-                            directWriteError.addSuppressed(copyError);
-                            directWriteError.addSuppressed(moveError);
-                            directWriteError.addSuppressed(atomicError);
-                            throw directWriteError;
+                        } catch (IOException copyError) {
+                            copyError.addSuppressed(moveError);
+                            copyError.addSuppressed(atomicError);
+                            throw copyError;
                         }
                     }
+                }
+            } catch (IOException stagedError) {
+                stagedWriteError = stagedError;
+            }
+
+            // Direct writing is also attempted when temporary-file creation itself fails.
+            // This avoids making temporary-file support a prerequisite for saving settings.
+            if (stagedWriteError != null) {
+                try {
+                    Files.write(file, data,
+                            java.nio.file.StandardOpenOption.CREATE,
+                            java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
+                            java.nio.file.StandardOpenOption.WRITE);
+                    if (temporary != null) {
+                        Files.deleteIfExists(temporary);
+                        temporary = null;
+                    }
+                } catch (IOException directWriteError) {
+                    directWriteError.addSuppressed(stagedWriteError);
+                    throw directWriteError;
                 }
             }
 
